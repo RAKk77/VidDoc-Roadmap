@@ -127,6 +127,7 @@ export async function processLesson(req, res, next) {
     // 4. Generate structured roadmap & study guide with Gemini
     const generated = await generateLessonArtifacts({
       mode: extracted.mode,
+      youtubeUrl: extracted.youtubeUrl,
       metadata: extracted.metadata,
       transcript: extracted.transcript,
       audioPath: extracted.audioPath,

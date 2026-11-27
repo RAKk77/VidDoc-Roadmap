@@ -269,13 +269,92 @@ async function downloadAudioFallback(url, jobDir) {
 }
 
 /**
+ * Extract canonical YouTube watch URL (`https://www.youtube.com/watch?v=ID`) if URL is YouTube.
+ */
+export function getCanonicalYouTubeUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+    let videoId = null;
+
+    if (host === 'youtu.be') {
+      videoId = parsed.pathname.split('/').filter(Boolean)[0] || null;
+    } else if (host === 'youtube.com' || host === 'm.youtube.com') {
+      if (parsed.pathname === '/watch') {
+        videoId = parsed.searchParams.get('v');
+      } else if (
+        parsed.pathname.startsWith('/shorts/') ||
+        parsed.pathname.startsWith('/embed/') ||
+        parsed.pathname.startsWith('/live/')
+      ) {
+        videoId = parsed.pathname.split('/')[2] || null;
+      }
+    }
+
+    if (videoId && /^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
+      return `https://www.youtube.com/watch?v=${videoId}`;
+    }
+  } catch {
+    // ignore invalid URL
+  }
+  return null;
+}
+
+/**
+ * Fetch clean YouTube metadata via YouTube's official public oEmbed endpoint
+ * (never blocked on cloud datacenter IPs like Render).
+ */
+async function fetchYouTubeOEmbed(canonicalUrl) {
+  try {
+    const res = await fetch(
+      `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(canonicalUrl)}`,
+      { signal: AbortSignal.timeout(8000) }
+    );
+    if (res.ok) {
+      const data = await res.json();
+      return {
+        title: data.title || 'YouTube Video',
+        durationSeconds: 0,
+        platform: 'YouTube',
+        uploader: data.author_name || null,
+      };
+    }
+  } catch (err) {
+    console.warn('[ytdlpService] YouTube oEmbed lookup warning:', err.message);
+  }
+  return {
+    title: 'YouTube Video',
+    durationSeconds: 0,
+    platform: 'YouTube',
+    uploader: null,
+  };
+}
+
+/**
  * Main extraction pipeline:
- * 1. Single-pass metadata + subtitle extraction
- * 2. Fast mono .mp3 audio fallback only if no usable subtitles exist
+ * 1. On cloud production (e.g. Render), YouTube blocks datacenter IPs for yt-dlp, so YouTube
+ *    URLs use YouTube oEmbed + Gemini's native YouTube multimodal input directly (zero blocks!).
+ * 2. Otherwise runs single-pass yt-dlp metadata + captions, with mono .mp3 audio fallback
+ *    (and automatic Gemini YouTube URL fallback if yt-dlp hits a YouTube block locally).
  *
  * Caller MUST invoke cleanupTempDir(result.jobDir) in a finally block.
  */
 export async function extractVideoContent(url) {
+  const canonicalYouTubeUrl = getCanonicalYouTubeUrl(url);
+
+  // Fast, block-proof cloud path for YouTube on Render / cloud servers
+  if (canonicalYouTubeUrl && process.env.NODE_ENV === 'production') {
+    const metadata = await fetchYouTubeOEmbed(canonicalYouTubeUrl);
+    return {
+      mode: 'youtube_url',
+      youtubeUrl: canonicalYouTubeUrl,
+      metadata,
+      transcript: null,
+      audioPath: null,
+      jobDir: null,
+    };
+  }
+
   const jobDir = await createJobTempDir();
 
   try {
@@ -284,6 +363,7 @@ export async function extractVideoContent(url) {
     if (transcript) {
       return {
         mode: 'transcript',
+        youtubeUrl: canonicalYouTubeUrl,
         metadata,
         transcript,
         audioPath: null,
@@ -295,6 +375,7 @@ export async function extractVideoContent(url) {
 
     return {
       mode: 'audio',
+      youtubeUrl: canonicalYouTubeUrl,
       metadata,
       transcript: null,
       audioPath,
@@ -302,6 +383,24 @@ export async function extractVideoContent(url) {
     };
   } catch (err) {
     await cleanupTempDir(jobDir);
+
+    // Seamless fallback to Gemini native YouTube input if yt-dlp is blocked by YouTube
+    if (canonicalYouTubeUrl) {
+      console.warn(
+        '[ytdlpService] yt-dlp blocked on YouTube; falling back to Gemini native YouTube URL:',
+        err.message
+      );
+      const metadata = await fetchYouTubeOEmbed(canonicalYouTubeUrl);
+      return {
+        mode: 'youtube_url',
+        youtubeUrl: canonicalYouTubeUrl,
+        metadata,
+        transcript: null,
+        audioPath: null,
+        jobDir: null,
+      };
+    }
+
     throw err;
   }
 }

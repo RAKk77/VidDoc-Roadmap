@@ -243,6 +243,13 @@ Quality Rules:
 - Cover the FULL timeline of the video (beginning, middle, AND end — do not stop early).
 - Return ONLY valid JSON matching the schema.`;
 
+  if (mode === 'youtube_url') {
+    return `${basePrompt}
+
+The public YouTube video is attached directly as multimodal video+audio input.
+Watch and listen to the entire video carefully (including spoken explanations, diagrams, slides, and code shown on screen) and generate the full, deep step-by-step roadmap and study guide.`;
+  }
+
   if (mode === 'audio') {
     return `${basePrompt}
 
@@ -292,6 +299,7 @@ async function waitForFileActive(ai, fileName, maxWaitMs = 90000) {
  */
 export async function generateLessonArtifacts({
   mode,
+  youtubeUrl,
   metadata,
   transcript,
   audioPath,
@@ -306,7 +314,12 @@ export async function generateLessonArtifacts({
   try {
     let contents;
 
-    if (mode === 'audio') {
+    if (mode === 'youtube_url') {
+      if (!youtubeUrl) {
+        throw new Error('YouTube URL is required for native YouTube video mode.');
+      }
+      contents = [{ fileData: { fileUri: youtubeUrl } }, prompt];
+    } else if (mode === 'audio') {
       if (!audioPath) {
         throw new Error('Audio path is required for multimodal audio fallback mode.');
       }
@@ -374,7 +387,9 @@ export async function generateLessonArtifacts({
       };
 
       if (supportsThinkingLevel(model)) {
-        config.thinkingConfig = { thinkingLevel: 'MEDIUM' };
+        config.thinkingConfig = {
+          thinkingLevel: mode === 'youtube_url' ? 'LOW' : 'MEDIUM',
+        };
       }
 
       const response = await ai.models.generateContent({
