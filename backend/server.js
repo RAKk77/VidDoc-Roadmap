@@ -4,18 +4,31 @@ import dotenv from 'dotenv';
 import authRoutes from './routes/authRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
 import lessonRoutes from './routes/lessonRoutes.js';
-import { testConnection } from './config/db.js';
+import { testConnection, initDatabaseSchema } from './config/db.js';
 import { seedDefaultAdmin, purgeExpiredLessons } from './services/quotaService.js';
 
 dotenv.config();
 
 const app = express();
+app.set('trust proxy', 1);
+
 const PORT = Number(process.env.PORT || 5000);
 const CORS_ORIGIN = process.env.CORS_ORIGIN || 'http://localhost:5173';
+const allowedOrigins = CORS_ORIGIN.split(',')
+  .map((origin) => origin.trim().replace(/\/$/, ''))
+  .filter(Boolean);
 
 app.use(
   cors({
-    origin: CORS_ORIGIN.split(',').map((origin) => origin.trim()),
+    origin(origin, callback) {
+      // Allow server-to-server, curl, health checks, and browser redirect callbacks
+      if (!origin) return callback(null, true);
+      const normalized = origin.replace(/\/$/, '');
+      if (allowedOrigins.includes('*') || allowedOrigins.includes(normalized)) {
+        return callback(null, true);
+      }
+      return callback(new Error(`CORS blocked for origin: ${origin}`));
+    },
     credentials: true,
   })
 );
@@ -52,6 +65,7 @@ app.use((err, _req, res, _next) => {
 async function startServer() {
   try {
     await testConnection();
+    await initDatabaseSchema();
     await seedDefaultAdmin();
     await purgeExpiredLessons();
 
@@ -61,13 +75,13 @@ async function startServer() {
     }, 60 * 60 * 1000);
   } catch (err) {
     console.warn(
-      '[PostgreSQL] Initial setup warning (ensure PostgreSQL is running and schema.sql is applied):',
+      '[PostgreSQL] Initial setup warning (ensure PostgreSQL/Neon DATABASE_URL is configured):',
       err.message
     );
   }
 
-  app.listen(PORT, () => {
-    console.log(`[Server] VidDoc Roadmap API listening on http://localhost:${PORT}`);
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`[Server] VidDoc Roadmap API listening on port ${PORT}`);
   });
 }
 
