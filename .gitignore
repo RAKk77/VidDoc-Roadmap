@@ -1,6 +1,7 @@
 # Environment & Secret Files (NEVER commit API keys, DB passwords, or OAuth secrets!)
 .env
 .env.local
+.neon
 .env.development.local
 .env.test.local
 .env.production.local
@@ -53,3 +54,4 @@ Thumbs.db
 .vscode/
 .idea/
 
+.neon
