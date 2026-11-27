@@ -1,0 +1,148 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: 'Poppins', 'Siemreap', 'Noto Sans Khmer', 'Khmer OS Siemreap', system-ui, -apple-system, sans-serif;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  html[lang='km'] body {
+    line-height: 1.9;
+    word-break: normal;
+    overflow-wrap: anywhere;
+  }
+
+  body {
+    line-height: 1.75;
+    text-rendering: optimizeLegibility;
+    font-feature-settings: 'kern' 1, 'liga' 1;
+    overflow-wrap: break-word;
+  }
+
+  /* Prevent Chrome/Safari/Edge built-in page translation from breaking code snippets */
+  code,
+  pre {
+    unicode-bidi: isolate;
+  }
+
+  /* Subtle Claude-inspired warm scrollbars */
+  ::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    @apply rounded-full bg-claude-stone dark:bg-claude-darkBorder;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    @apply bg-claude-muted/50 dark:bg-claude-darkMuted/40;
+  }
+}
+
+@layer utilities {
+  .stagger-1 {
+    animation-delay: 50ms;
+  }
+  .stagger-2 {
+    animation-delay: 110ms;
+  }
+  .stagger-3 {
+    animation-delay: 170ms;
+  }
+  .stagger-4 {
+    animation-delay: 230ms;
+  }
+  .stagger-5 {
+    animation-delay: 290ms;
+  }
+  .stagger-6 {
+    animation-delay: 350ms;
+  }
+  .gpu-card {
+    transform: translateZ(0);
+    will-change: transform;
+  }
+  .cv-auto {
+    content-visibility: auto;
+    contain-intrinsic-size: 1px 280px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Smooth Dark ↔ Light Circular Ripple Reveal (View Transitions API) */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
+/* Fallback smooth color crossfade for browsers without View Transitions API */
+html.theme-transitioning,
+html.theme-transitioning *,
+html.theme-transitioning *::before,
+html.theme-transitioning *::after {
+  transition:
+    background-color 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.3s ease !important;
+}
+
+/* Editorial Markdown styling tuned for cross-browser Poppins + Siemreap Khmer readability */
+.claude-prose {
+  font-family: 'Poppins', 'Siemreap', 'Noto Sans Khmer', 'Khmer OS Siemreap', sans-serif;
+  line-height: 1.9;
+  overflow-wrap: break-word;
+}
+
+.claude-prose h1,
+.claude-prose h2,
+.claude-prose h3,
+.claude-prose h4 {
+  letter-spacing: -0.02em;
+  font-weight: 600;
+}
+
+.claude-prose table {
+  @apply w-full overflow-hidden rounded-xl border border-claude-border dark:border-claude-darkBorder;
+}
+
+.claude-prose thead {
+  @apply bg-claude-sand dark:bg-claude-elevated;
+}
+
+.claude-prose th {
+  @apply px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-claude-ink dark:text-claude-cream;
+}
+
+.claude-prose td {
+  @apply border-t border-claude-border px-4 py-3 text-sm dark:border-claude-darkBorder;
+}
+
+.claude-prose blockquote {
+  @apply rounded-r-xl border-l-4 border-claude-terracotta bg-claude-sand/70 px-4 py-3 not-italic dark:bg-claude-elevated/70;
+}

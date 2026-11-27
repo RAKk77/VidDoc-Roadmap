@@ -1,0 +1,55 @@
+# Environment & Secret Files (NEVER commit API keys, DB passwords, or OAuth secrets!)
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+backend/.env
+backend/.env.*
+frontend/.env
+frontend/.env.*
+!.env.example
+!backend/.env.example
+!frontend/.env.example
+*.pem
+*.key
+
+# Node Dependencies
+node_modules/
+backend/node_modules/
+frontend/node_modules/
+
+# Frontend Production Build & Cache
+dist/
+frontend/dist/
+frontend/.vite/
+build/
+.cache/
+
+# Local Temporary Media Downloads (yt-dlp / ffmpeg)
+backend/temp/*
+!backend/temp/.gitkeep
+*.mp3
+*.mp4
+*.webm
+*.m4a
+*.vtt
+*.srt
+*.info.json
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# OS & Editor Files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+

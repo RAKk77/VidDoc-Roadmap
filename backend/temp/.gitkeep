@@ -1,0 +1,4 @@
+# Keep local temp directory tracked while ignoring generated media files
+*
+!.gitkeep
+
