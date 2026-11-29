@@ -1,15 +1,28 @@
 import fs from 'node:fs/promises';
 import { GoogleGenAI, MediaResolution, Type, createPartFromUri } from '@google/genai';
 
-// Primary model defaults to gemini-3-flash-preview (high-quality explanations & clean Khmer,
-// running with MINIMAL thinking for speed), with fast Flash Lite models as automatic fallback.
-const PRIMARY_MODEL = process.env.GEMINI_MODEL || 'gemini-3-flash-preview';
-const FALLBACK_MODELS = [
+// Dual-model Free-Tier setup:
+// - Roadmap + native YouTube URL mode defaults to gemini-3.5-flash-lite (~37s for 41k-char deep roadmaps & 8s YouTube decoding)
+// - Full Study Guide defaults to gemini-3-flash-preview (~28s MEDIUM deep thinking textbook guides)
+// Running both in parallel splits load across two separate Free-Tier model quotas with automatic cross-fallback.
+const EMERGENCY_FALLBACK_MODELS = [
   'gemini-3-flash-preview',
   'gemini-3.5-flash-lite',
   'gemini-3.1-flash-lite',
   'gemini-flash-lite-latest',
+  'gemini-3.5-flash',
 ];
+
+export function getActiveGeminiModels() {
+  return {
+    roadmap: (process.env.GEMINI_ROADMAP_MODEL || 'gemini-3.5-flash-lite').trim(),
+    studyGuide: (
+      process.env.GEMINI_STUDY_GUIDE_MODEL ||
+      process.env.GEMINI_MODEL ||
+      'gemini-3-flash-preview'
+    ).trim(),
+  };
+}
 
 /**
  * Clean up occasional LLM Unicode artifacts in Khmer text:
@@ -428,8 +441,12 @@ export async function generateLessonArtifacts({
   const { ai, useVertexAI } = getGeminiClient();
   let uploadedFile = null;
 
-  const modelsToTry = [
-    ...new Set([PRIMARY_MODEL, ...FALLBACK_MODELS.filter((m) => m !== PRIMARY_MODEL)]),
+  const activeModels = getActiveGeminiModels();
+  const roadmapModels = [
+    ...new Set([activeModels.roadmap, activeModels.studyGuide, ...EMERGENCY_FALLBACK_MODELS]),
+  ];
+  const studyGuideModels = [
+    ...new Set([activeModels.studyGuide, activeModels.roadmap, ...EMERGENCY_FALLBACK_MODELS]),
   ];
 
   const isVideoSizeOrFrameLimitError = (err) => {
@@ -467,6 +484,7 @@ export async function generateLessonArtifacts({
 
   const runGeminiTask = async ({
     label,
+    modelChain,
     buildContents,
     responseSchema = null,
     maxOutputTokens = 8192,
@@ -481,7 +499,7 @@ export async function generateLessonArtifacts({
       const config = {
         temperature: 0.3,
         maxOutputTokens,
-        abortSignal: AbortSignal.timeout(120000),
+        abortSignal: AbortSignal.timeout(85000),
       };
 
       if (responseSchema) {
@@ -494,10 +512,11 @@ export async function generateLessonArtifacts({
       }
 
       if (supportsThinkingLevel(model)) {
-        // Use LOW thinking for heavy structured Roadmap JSON (stays fast & avoids timeouts)
-        // and MEDIUM deep thinking for the textbook Markdown Study Guide!
+        // gemini-3-flash-preview runs MEDIUM deep thinking cleanly in ~28s for Study Guide;
+        // gemini-3.5-flash runs LOW thinking so it delivers maximum depth without stalling past Render's timeout.
+        const isGemini35 = model.includes('gemini-3.5-flash') && !model.includes('lite');
         config.thinkingConfig = {
-          thinkingLevel: label === 'study-guide' ? 'MEDIUM' : 'LOW',
+          thinkingLevel: !isGemini35 && label === 'study-guide' ? 'MEDIUM' : 'LOW',
         };
       }
 
@@ -527,7 +546,7 @@ export async function generateLessonArtifacts({
       return text;
     };
 
-    for (const model of modelsToTry) {
+    for (const model of modelChain) {
       try {
         return await invokeModel(model, currentContents);
       } catch (err) {
@@ -593,12 +612,13 @@ export async function generateLessonArtifacts({
 
       const rawText = await runGeminiTask({
         label: 'audio-combined',
+        modelChain: studyGuideModels,
         buildContents: () => [audioPart, audioPrompt],
         responseSchema: buildRoadmapSchema({
           includeDocumentationField: true,
           includeTranscriptField: true,
         }),
-        maxOutputTokens: 12288,
+        maxOutputTokens: 32768,
       });
 
       const parsed = sanitizePayloadStrings(JSON.parse(rawText));
@@ -635,11 +655,12 @@ export async function generateLessonArtifacts({
       includeTranscriptField: false,
     });
 
-    // Run Roadmap JSON and Markdown Study Guide IN PARALLEL with generous 32k token budgets
-    // (includes thinking tokens so deep bilingual output NEVER truncates JSON!).
+    // Run Roadmap JSON (gemini-3.5-flash) and Markdown Study Guide (gemini-3-flash-preview) IN PARALLEL!
+    // Uses two separate Free-Tier model quota buckets with automatic cross-fallback and 32k token budgets.
     const [roadmapRaw, studyGuideRaw] = await Promise.all([
       runGeminiTask({
         label: 'roadmap',
+        modelChain: roadmapModels,
         responseSchema: roadmapSchema,
         maxOutputTokens: 32768,
         initialClipped: Boolean(initialYouTubeMeta?.isClipped),
@@ -658,6 +679,7 @@ export async function generateLessonArtifacts({
       }),
       runGeminiTask({
         label: 'study-guide',
+        modelChain: studyGuideModels,
         responseSchema: null,
         maxOutputTokens: 32768,
         initialClipped: Boolean(initialYouTubeMeta?.isClipped),

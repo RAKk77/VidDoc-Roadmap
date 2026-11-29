@@ -6,6 +6,7 @@ import adminRoutes from './routes/adminRoutes.js';
 import lessonRoutes from './routes/lessonRoutes.js';
 import { testConnection, initDatabaseSchema } from './config/db.js';
 import { seedDefaultAdmin, purgeExpiredLessons } from './services/quotaService.js';
+import { getActiveGeminiModels } from './services/geminiService.js';
 
 dotenv.config();
 
@@ -39,8 +40,9 @@ app.get('/api/health', (_req, res) => {
   res.status(200).json({
     status: 'ok',
     service: 'VidDoc Roadmap API',
-    version: '2.4.0',
-    engine: 'deep-thinking-parallel-gemini+keyless-innertube',
+    version: '2.5.0',
+    engine: 'dual-gemini+keyless-innertube',
+    models: getActiveGeminiModels(),
     timestamp: new Date().toISOString(),
   });
 });
