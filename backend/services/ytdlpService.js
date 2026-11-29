@@ -269,9 +269,9 @@ async function downloadAudioFallback(url, jobDir) {
 }
 
 /**
- * Extract canonical YouTube watch URL (`https://www.youtube.com/watch?v=ID`) if URL is YouTube.
+ * Extract canonical YouTube watch URL (`https://www.youtube.com/watch?v=ID`) and videoId if URL is YouTube.
  */
-export function getCanonicalYouTubeUrl(rawUrl) {
+export function extractYouTubeVideoId(rawUrl) {
   try {
     const parsed = new URL(rawUrl);
     const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
@@ -292,12 +292,85 @@ export function getCanonicalYouTubeUrl(rawUrl) {
     }
 
     if (videoId && /^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
-      return `https://www.youtube.com/watch?v=${videoId}`;
+      return videoId;
     }
   } catch {
     // ignore invalid URL
   }
   return null;
+}
+
+export function getCanonicalYouTubeUrl(rawUrl) {
+  const videoId = extractYouTubeVideoId(rawUrl);
+  return videoId ? `https://www.youtube.com/watch?v=${videoId}` : null;
+}
+
+/**
+ * Format seconds as MM:SS or H:MM:SS for transcript timestamp anchors.
+ */
+function formatSecondsAnchor(totalSec) {
+  const safe = Math.max(0, Math.floor(Number(totalSec) || 0));
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  const pad = (n) => String(n).padStart(2, '0');
+  return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+}
+
+/**
+ * Decode numeric & named HTML entities (applied twice for YouTube's double-encoded captions).
+ */
+function decodeYouTubeCaptionText(raw) {
+  const decodeOnce = (str) =>
+    decodeHtmlEntities(str)
+      .replace(/&#(\d+);/g, (_m, code) => String.fromCodePoint(Number(code)))
+      .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex) => String.fromCodePoint(parseInt(hex, 16)));
+  return decodeOnce(decodeOnce(raw)).replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Parse YouTube caption XML (both iOS `<text start="...">` and Android srv3 `<p t="...">` formats)
+ * into clean, deduplicated text with 1-minute timestamp anchors.
+ */
+export function parseYouTubeCaptionXml(xml) {
+  if (!xml || typeof xml !== 'string') return '';
+
+  const segments = [];
+  let lastMinuteBucket = -1;
+  let lastText = '';
+
+  const pushSegment = (startSeconds, rawText) => {
+    const cleaned = decodeYouTubeCaptionText(rawText.replace(/<[^>]+>/g, ' '));
+    if (!cleaned || cleaned === lastText) return;
+    const minuteBucket = Math.floor(Math.max(0, startSeconds) / 60);
+    if (minuteBucket !== lastMinuteBucket) {
+      segments.push(`[${formatSecondsAnchor(startSeconds)}] ${cleaned}`);
+      lastMinuteBucket = minuteBucket;
+    } else {
+      segments.push(cleaned);
+    }
+    lastText = cleaned;
+  };
+
+  // Format A: <transcript><text start="0.48" dur="4.48">...</text></transcript> (iOS client)
+  const textMatches = [...xml.matchAll(/<text\b[^>]*\bstart="([^"]+)"[^>]*>([\s\S]*?)<\/text>/g)];
+  if (textMatches.length > 0) {
+    for (const [, startStr, body] of textMatches) {
+      pushSegment(Number.parseFloat(startStr) || 0, body);
+    }
+    return segments.join('\n').trim();
+  }
+
+  // Format B: <timedtext format="3">...<p t="480" d="4480"><s>...</s></p>...</timedtext> (Android client)
+  const pMatches = [...xml.matchAll(/<p\b[^>]*\bt="(\d+)"[^>]*>([\s\S]*?)<\/p>/g)];
+  if (pMatches.length > 0) {
+    for (const [, tMs, body] of pMatches) {
+      pushSegment((Number.parseInt(tMs, 10) || 0) / 1000, body);
+    }
+    return segments.join('\n').trim();
+  }
+
+  return '';
 }
 
 /**
@@ -317,6 +390,7 @@ async function fetchYouTubeOEmbed(canonicalUrl) {
         durationSeconds: 0,
         platform: 'YouTube',
         uploader: data.author_name || null,
+        description: null,
       };
     }
   } catch (err) {
@@ -327,32 +401,199 @@ async function fetchYouTubeOEmbed(canonicalUrl) {
     durationSeconds: 0,
     platform: 'YouTube',
     uploader: null,
+    description: null,
   };
 }
 
 /**
+ * Lightweight scrape of YouTube watch page HTML to obtain INNERTUBE_API_KEY,
+ * exact video duration (lengthSeconds), and description/chapters.
+ */
+async function fetchYouTubeWatchInfo(videoId) {
+  try {
+    const res = await fetch(`https://www.youtube.com/watch?v=${videoId}`, {
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return null;
+
+    const html = await res.text();
+    const apiKey = html.match(/"INNERTUBE_API_KEY":"([^"]+)"/)?.[1] || null;
+    const lenMatch = html.match(/"lengthSeconds":"(\d+)"/);
+    const durationSeconds = lenMatch ? Number.parseInt(lenMatch[1], 10) || 0 : 0;
+
+    let title = null;
+    let uploader = null;
+    let description = null;
+
+    const playerMatch = html.match(/ytInitialPlayerResponse\s*=\s*(\{.+?\});/s);
+    if (playerMatch) {
+      try {
+        const pr = JSON.parse(playerMatch[1]);
+        title = pr?.videoDetails?.title || null;
+        uploader = pr?.videoDetails?.author || null;
+        description = pr?.videoDetails?.shortDescription || null;
+      } catch {
+        // ignore partial JSON match
+      }
+    }
+
+    return { apiKey, durationSeconds, title, uploader, description };
+  } catch (err) {
+    console.warn('[ytdlpService] YouTube watch info lookup warning:', err.message);
+    return null;
+  }
+}
+
+/**
+ * Fetch YouTube captions directly via Innertube iOS/Android player API (no yt-dlp binary needed).
+ * Returns clean timestamped transcript + full metadata in ~1–2s even for 5–10 hour courses!
+ */
+async function fetchYouTubeInnertubeTranscript(videoId, apiKey) {
+  if (!apiKey) return null;
+
+  const clients = [
+    {
+      name: 'IOS',
+      client: {
+        clientName: 'IOS',
+        clientVersion: '20.10.4',
+        deviceModel: 'iPhone16,2',
+        hl: 'en',
+        gl: 'US',
+      },
+      ua: 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3 like Mac OS X)',
+    },
+    {
+      name: 'ANDROID',
+      client: {
+        clientName: 'ANDROID',
+        clientVersion: '20.10.38',
+        androidSdkVersion: 35,
+        hl: 'en',
+        gl: 'US',
+      },
+      ua: 'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip',
+    },
+  ];
+
+  for (const cfg of clients) {
+    try {
+      const playerRes = await fetch(
+        `https://www.youtube.com/youtubei/v1/player?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'User-Agent': cfg.ua,
+          },
+          body: JSON.stringify({
+            context: { client: cfg.client },
+            videoId,
+          }),
+          signal: AbortSignal.timeout(8000),
+        }
+      );
+
+      if (!playerRes.ok) continue;
+      const data = await playerRes.json();
+      const details = data?.videoDetails || {};
+      const tracks = data?.captions?.playerCaptionsTracklistRenderer?.captionTracks || [];
+      if (!Array.isArray(tracks) || tracks.length === 0) continue;
+
+      const chosenTrack =
+        tracks.find((t) => t.languageCode === 'en' && !t.kind) ||
+        tracks.find((t) => t.languageCode?.startsWith('en') && !t.kind) ||
+        tracks.find((t) => t.languageCode === 'en') ||
+        tracks.find((t) => t.languageCode?.startsWith('en')) ||
+        tracks.find((t) => t.languageCode === 'km') ||
+        tracks[0];
+
+      if (!chosenTrack?.baseUrl) continue;
+
+      const capRes = await fetch(chosenTrack.baseUrl, {
+        headers: { 'User-Agent': cfg.ua },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!capRes.ok) continue;
+
+      const xml = await capRes.text();
+      const transcript = parseYouTubeCaptionXml(xml);
+      if (transcript.length >= 40) {
+        return {
+          transcript,
+          title: details.title || null,
+          durationSeconds: Number.parseInt(details.lengthSeconds, 10) || 0,
+          uploader: details.author || null,
+          description: details.shortDescription || null,
+        };
+      }
+    } catch (err) {
+      console.warn(`[ytdlpService] Innertube ${cfg.name} caption lookup warning:`, err.message);
+    }
+  }
+
+  return null;
+}
+
+/**
  * Main extraction pipeline:
- * 1. On cloud production (e.g. Render), YouTube blocks datacenter IPs for yt-dlp, so YouTube
- *    URLs use YouTube oEmbed + Gemini's native YouTube multimodal input directly (zero blocks!).
- * 2. Otherwise runs single-pass yt-dlp metadata + captions, with mono .mp3 audio fallback
+ * 1. For YouTube URLs: first attempt fast zero-yt-dlp metadata + Innertube captions (works in ~1-2s
+ *    for videos of ANY length, including 5-10 hour full courses, without hitting Gemini frame limits).
+ * 2. On cloud production (e.g. Render), if captions are unavailable/blocked, falls back cleanly to
+ *    Gemini's native YouTube multimodal input with adaptive FPS & duration limits (zero yt-dlp blocks!).
+ * 3. Otherwise runs single-pass yt-dlp metadata + captions, with mono .mp3 audio fallback
  *    (and automatic Gemini YouTube URL fallback if yt-dlp hits a YouTube block locally).
  *
  * Caller MUST invoke cleanupTempDir(result.jobDir) in a finally block.
  */
 export async function extractVideoContent(url) {
-  const canonicalYouTubeUrl = getCanonicalYouTubeUrl(url);
+  const videoId = extractYouTubeVideoId(url);
+  const canonicalYouTubeUrl = videoId ? `https://www.youtube.com/watch?v=${videoId}` : null;
 
-  // Fast, block-proof cloud path for YouTube on Render / cloud servers
-  if (canonicalYouTubeUrl && process.env.NODE_ENV === 'production') {
-    const metadata = await fetchYouTubeOEmbed(canonicalYouTubeUrl);
-    return {
-      mode: 'youtube_url',
-      youtubeUrl: canonicalYouTubeUrl,
-      metadata,
-      transcript: null,
-      audioPath: null,
-      jobDir: null,
+  if (canonicalYouTubeUrl && videoId) {
+    const [oembedMeta, watchInfo] = await Promise.all([
+      fetchYouTubeOEmbed(canonicalYouTubeUrl),
+      fetchYouTubeWatchInfo(videoId),
+    ]);
+
+    const innertubeResult = await fetchYouTubeInnertubeTranscript(videoId, watchInfo?.apiKey);
+
+    const mergedMetadata = {
+      title: innertubeResult?.title || watchInfo?.title || oembedMeta.title || 'YouTube Video',
+      durationSeconds: innertubeResult?.durationSeconds || watchInfo?.durationSeconds || 0,
+      platform: 'YouTube',
+      uploader: innertubeResult?.uploader || watchInfo?.uploader || oembedMeta.uploader || null,
+      description: innertubeResult?.description || watchInfo?.description || null,
     };
+
+    // Tier 1: Direct YouTube captions (fastest, cheapest, works for 5-10+ hour courses!)
+    if (innertubeResult?.transcript) {
+      return {
+        mode: 'transcript',
+        youtubeUrl: canonicalYouTubeUrl,
+        metadata: mergedMetadata,
+        transcript: innertubeResult.transcript,
+        audioPath: null,
+        jobDir: null,
+      };
+    }
+
+    // Tier 2 (Production/Render): Fast, block-proof Gemini native YouTube multimodal path
+    if (process.env.NODE_ENV === 'production') {
+      return {
+        mode: 'youtube_url',
+        youtubeUrl: canonicalYouTubeUrl,
+        metadata: mergedMetadata,
+        transcript: null,
+        audioPath: null,
+        jobDir: null,
+      };
+    }
   }
 
   const jobDir = await createJobTempDir();
@@ -385,16 +626,25 @@ export async function extractVideoContent(url) {
     await cleanupTempDir(jobDir);
 
     // Seamless fallback to Gemini native YouTube input if yt-dlp is blocked by YouTube
-    if (canonicalYouTubeUrl) {
+    if (canonicalYouTubeUrl && videoId) {
       console.warn(
         '[ytdlpService] yt-dlp blocked on YouTube; falling back to Gemini native YouTube URL:',
         err.message
       );
-      const metadata = await fetchYouTubeOEmbed(canonicalYouTubeUrl);
+      const [oembedMeta, watchInfo] = await Promise.all([
+        fetchYouTubeOEmbed(canonicalYouTubeUrl),
+        fetchYouTubeWatchInfo(videoId),
+      ]);
       return {
         mode: 'youtube_url',
         youtubeUrl: canonicalYouTubeUrl,
-        metadata,
+        metadata: {
+          title: watchInfo?.title || oembedMeta.title || 'YouTube Video',
+          durationSeconds: watchInfo?.durationSeconds || 0,
+          platform: 'YouTube',
+          uploader: watchInfo?.uploader || oembedMeta.uploader || null,
+          description: watchInfo?.description || null,
+        },
         transcript: null,
         audioPath: null,
         jobDir: null,

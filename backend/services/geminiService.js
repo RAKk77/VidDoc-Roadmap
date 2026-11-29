@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises';
-import { GoogleGenAI, Type, createPartFromUri } from '@google/genai';
+import { GoogleGenAI, MediaResolution, Type, createPartFromUri } from '@google/genai';
 
 // Primary model defaults to gemini-3-flash-preview (high-quality explanations & clean Khmer,
 // running with MINIMAL thinking for speed), with fast Flash Lite models as automatic fallback.
@@ -172,10 +172,67 @@ function buildResponseSchema(includeTranscriptField = false) {
 }
 
 /**
+ * Proportionally condense ultra-long transcripts (e.g. 4-10 hour full courses)
+ * across the entire video timeline so beginning, middle, AND end chapters are all covered
+ * cleanly within Free-Tier Gemini token & timeout budgets.
+ */
+function condenseTranscriptToBudget(transcript, maxChars = 135000) {
+  if (!transcript || transcript.length <= maxChars) return transcript;
+
+  const slices = 24;
+  const blockSize = Math.floor(transcript.length / slices);
+  const keepPerBlock = Math.floor((maxChars - slices * 8) / slices);
+  const parts = [];
+
+  for (let i = 0; i < slices; i += 1) {
+    const start = i * blockSize;
+    const chunk = transcript.slice(start, start + keepPerBlock).trim();
+    if (chunk) parts.push(chunk);
+  }
+
+  return `${parts.join('\n...\n')}\n\n[Full-timeline condensed transcript covering the entire course]`;
+}
+
+/**
+ * Compute safe Gemini `videoMetadata` (`fps`, `startOffset`, `endOffset`) for native YouTube URL mode:
+ * - Never exceeds Gemini's 10,800-image frame limit (even for 5-12 hour videos)
+ * - Stays well inside Free-Tier 250k input-tokens/minute and Render HTTP timeouts
+ */
+function computeYouTubeVideoMetadata(durationSeconds, { safeFallback = false } = {}) {
+  if (safeFallback) {
+    return {
+      videoMetadata: { startOffset: '0s', endOffset: '1200s', fps: 0.05 },
+      isClipped: true,
+    };
+  }
+
+  if (durationSeconds > 2400) {
+    // > 40 min without extracted captions: watch opening 25 min at 0.1 fps (~150 frames, ~60k tokens)
+    // paired with the full chapter description so we stay fast (~40-50s) and never hit 10,800-frame,
+    // 250k Free-Tier TPM, or Render 100s proxy timeouts.
+    return {
+      videoMetadata: { startOffset: '0s', endOffset: '1500s', fps: 0.1 },
+      isClipped: true,
+    };
+  }
+  if (durationSeconds > 1200) {
+    return { videoMetadata: { fps: 0.15 }, isClipped: false };
+  }
+  if (durationSeconds > 600) {
+    return { videoMetadata: { fps: 0.25 }, isClipped: false };
+  }
+  if (durationSeconds > 0) {
+    return { videoMetadata: { fps: 0.5 }, isClipped: false };
+  }
+  // Unknown duration: 0.05 fps stays under 10,800 images up to 60 hours
+  return { videoMetadata: { fps: 0.05 }, isClipped: false };
+}
+
+/**
  * Construct concise, high-clarity teaching instructions optimized for fast,
  * accurate generation in English or English + Khmer.
  */
-function buildPrompt({ metadata, targetLanguage, mode, transcript }) {
+function buildPrompt({ metadata, targetLanguage, mode, transcript, isClippedLongVideo = false }) {
   const isBilingual = targetLanguage === 'English + Khmer';
 
   const languageInstruction = isBilingual
@@ -204,13 +261,18 @@ function buildPrompt({ metadata, targetLanguage, mode, transcript }) {
   let docTarget = '1,200 to 1,600 words';
   if (totalSeconds >= 2700) {
     // 45+ minute full tutorial/course
-    phaseRange = '8 to 11 comprehensive phases covering the ENTIRE course from beginning to end';
-    docTarget = '2,200 to 3,200 words';
+    phaseRange = '8 to 10 comprehensive phases covering the ENTIRE course from beginning to end';
+    docTarget = '2,000 to 2,800 words';
   } else if (totalSeconds >= 900) {
     // 15–45 minute deep-dive
     phaseRange = '6 to 8 comprehensive phases covering all major topics in detail';
-    docTarget = '1,600 to 2,200 words';
+    docTarget = '1,500 to 2,000 words';
   }
+
+  const descriptionBlock =
+    metadata.description && metadata.description.trim().length > 20
+      ? `\nVideo Description / Official Chapters:\n"""\n${metadata.description.trim().slice(0, 3500)}\n"""\n`
+      : '';
 
   const basePrompt = `You are a Principal Software Architect and Master Educator known for deep, crystal-clear, step-by-step teaching.
 Do NOT write short or surface-level summaries. Think carefully through the entire lesson, organize the knowledge logically, and explain every concept deeply so a learner can truly master it without getting lost.
@@ -235,7 +297,7 @@ Video Info:
 - Title: ${metadata.title}
 - Platform: ${metadata.platform}
 - Duration: ${durationMinutes}
-
+${descriptionBlock}
 ${languageInstruction}
 
 Quality Rules:
@@ -244,10 +306,10 @@ Quality Rules:
 - Return ONLY valid JSON matching the schema.`;
 
   if (mode === 'youtube_url') {
-    return `${basePrompt}
-
-The public YouTube video is attached directly as multimodal video+audio input.
-Watch and listen to the entire video carefully (including spoken explanations, diagrams, slides, and code shown on screen) and generate the full, deep step-by-step roadmap and study guide.`;
+    const clipNote = isClippedLongVideo
+      ? 'Because this is a multi-hour full course, the opening segment is attached as multimodal video+audio input along with the official chapter outline above. Use BOTH the video segment AND the full chapter outline to teach the ENTIRE course thoroughly from start to finish with accurate timestamps and working code examples.'
+      : 'The public YouTube video is attached directly as multimodal video+audio input. Watch and listen to the entire video carefully (including spoken explanations, diagrams, slides, and code shown on screen) and generate the full, deep step-by-step roadmap and study guide.';
+    return `${basePrompt}\n\n${clipNote}`;
   }
 
   if (mode === 'audio') {
@@ -257,12 +319,7 @@ No subtitles were found, so the compressed speech audio is attached.
 Transcribe the spoken content into \`transcript\` and generate the full, deep roadmap and study guide.`;
   }
 
-  // Support up to ~180k chars (~2-3 hours of full lecture transcript) so long courses are never cut off
-  const maxChars = 180000;
-  const safeTranscript =
-    transcript.length > maxChars
-      ? `${transcript.slice(0, maxChars)}\n\n[Transcript trimmed due to extreme length]`
-      : transcript;
+  const safeTranscript = condenseTranscriptToBudget(transcript, 135000);
 
   return `${basePrompt}
 
@@ -306,23 +363,35 @@ export async function generateLessonArtifacts({
   targetLanguage = 'English',
 }) {
   const { ai, useVertexAI } = getGeminiClient();
-  const prompt = buildPrompt({ metadata, targetLanguage, mode, transcript });
   const responseSchema = buildResponseSchema(mode === 'audio');
 
   let uploadedFile = null;
 
   try {
     let contents;
+    let usedSafeClipFallback = false;
 
     if (mode === 'youtube_url') {
       if (!youtubeUrl) {
         throw new Error('YouTube URL is required for native YouTube video mode.');
       }
-      contents = [{ fileData: { fileUri: youtubeUrl } }, prompt];
+      const { videoMetadata, isClipped } = computeYouTubeVideoMetadata(
+        metadata?.durationSeconds || 0
+      );
+      usedSafeClipFallback = isClipped;
+      const prompt = buildPrompt({
+        metadata,
+        targetLanguage,
+        mode,
+        transcript,
+        isClippedLongVideo: isClipped,
+      });
+      contents = [{ fileData: { fileUri: youtubeUrl }, videoMetadata }, prompt];
     } else if (mode === 'audio') {
       if (!audioPath) {
         throw new Error('Audio path is required for multimodal audio fallback mode.');
       }
+      const prompt = buildPrompt({ metadata, targetLanguage, mode, transcript });
 
       if (useVertexAI) {
         const audioBuffer = await fs.readFile(audioPath);
@@ -345,12 +414,24 @@ export async function generateLessonArtifacts({
         contents = [createPartFromUri(activeFile.uri, activeFile.mimeType), prompt];
       }
     } else {
+      const prompt = buildPrompt({ metadata, targetLanguage, mode, transcript });
       contents = prompt;
     }
 
     const modelsToTry = [
       ...new Set([PRIMARY_MODEL, ...FALLBACK_MODELS.filter((m) => m !== PRIMARY_MODEL)]),
     ];
+
+    const isVideoSizeOrFrameLimitError = (err) => {
+      const msg = `${err?.message || ''}`.toLowerCase();
+      return (
+        msg.includes('10800 images') ||
+        msg.includes('fewer than') ||
+        msg.includes('token count exceeds') ||
+        msg.includes('input_token_count') ||
+        msg.includes('too many images')
+      );
+    };
 
     const isRetryableError = (err) => {
       const status = err?.status || err?.code;
@@ -369,32 +450,36 @@ export async function generateLessonArtifacts({
       );
     };
 
-    // Use MEDIUM thinking on Gemini 3 Flash models for deep step-by-step reasoning
-    // and generous maxOutputTokens so long tutorials never get cut short.
     const supportsThinkingLevel = (model) =>
       model.includes('gemini-3-flash') ||
       (model.includes('gemini-3.5-flash') && !model.includes('lite')) ||
       model.includes('gemini-3.6-flash');
 
-    const callModel = async (model) => {
+    const isLongTranscript = mode === 'transcript' && (transcript?.length || 0) > 60000;
+
+    const callModel = async (model, requestContents) => {
       const t0 = Date.now();
       const config = {
         responseMimeType: 'application/json',
         responseSchema,
         temperature: 0.35,
         maxOutputTokens: 16384,
-        abortSignal: AbortSignal.timeout(180000),
+        abortSignal: AbortSignal.timeout(150000),
       };
+
+      if (mode === 'youtube_url') {
+        config.mediaResolution = MediaResolution.MEDIA_RESOLUTION_LOW;
+      }
 
       if (supportsThinkingLevel(model)) {
         config.thinkingConfig = {
-          thinkingLevel: mode === 'youtube_url' ? 'LOW' : 'MEDIUM',
+          thinkingLevel: mode === 'youtube_url' || isLongTranscript ? 'LOW' : 'MEDIUM',
         };
       }
 
       const response = await ai.models.generateContent({
         model,
-        contents,
+        contents: requestContents,
         config,
       });
 
@@ -402,20 +487,44 @@ export async function generateLessonArtifacts({
       if (!text || !text.trim()) {
         throw new Error(`Model ${model} returned an empty response.`);
       }
-      console.log(`[geminiService] ${model} completed in ${Date.now() - t0}ms`);
+      console.log(`[geminiService] ${model} (${mode}) completed in ${Date.now() - t0}ms`);
       return text;
     };
 
     let rawText = null;
     let lastError = null;
 
-    // Strictly use PRIMARY_MODEL (gemini-3-flash-preview with MEDIUM thinking) first for
-    // deep step-by-step reasoning and crisp Khmer; fall back only on 503/429/timeout.
+    // Strictly use PRIMARY_MODEL first for deep step-by-step reasoning and crisp Khmer;
+    // auto-downscale long YouTube videos if Gemini hits frame/token limits, and fall back on 503/429/timeout.
     for (const model of modelsToTry) {
       try {
-        rawText = await callModel(model);
+        rawText = await callModel(model, contents);
         break;
       } catch (err) {
+        if (mode === 'youtube_url' && !usedSafeClipFallback && isVideoSizeOrFrameLimitError(err)) {
+          console.warn(
+            `[geminiService] Video frame/token limit hit on ${model}; retrying with clipped low-FPS safe window...`
+          );
+          usedSafeClipFallback = true;
+          const { videoMetadata } = computeYouTubeVideoMetadata(metadata?.durationSeconds || 0, {
+            safeFallback: true,
+          });
+          const clippedPrompt = buildPrompt({
+            metadata,
+            targetLanguage,
+            mode,
+            transcript,
+            isClippedLongVideo: true,
+          });
+          contents = [{ fileData: { fileUri: youtubeUrl }, videoMetadata }, clippedPrompt];
+          try {
+            rawText = await callModel(model, contents);
+            break;
+          } catch (retryErr) {
+            err = retryErr;
+          }
+        }
+
         lastError = err;
         if (isRetryableError(err)) {
           console.warn(

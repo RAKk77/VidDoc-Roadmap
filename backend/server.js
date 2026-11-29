@@ -39,6 +39,8 @@ app.get('/api/health', (_req, res) => {
   res.status(200).json({
     status: 'ok',
     service: 'VidDoc Roadmap API',
+    version: '2.2.0',
+    engine: 'innertube-captions+gemini-adaptive-fps',
     timestamp: new Date().toISOString(),
   });
 });
@@ -56,9 +58,20 @@ app.use((_req, res) => {
 // Centralized error handler
 app.use((err, _req, res, _next) => {
   console.error('[API Error]', err);
-  const statusCode = err.statusCode || 500;
+  const statusCode = err.statusCode || (err.status >= 400 && err.status < 600 ? err.status : 500);
+  let cleanMessage = err.message || 'Internal server error.';
+  if (typeof cleanMessage === 'string' && cleanMessage.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(cleanMessage);
+      if (parsed?.error?.message) {
+        cleanMessage = parsed.error.message;
+      }
+    } catch {
+      // keep original message
+    }
+  }
   res.status(statusCode).json({
-    error: err.message || 'Internal server error.',
+    error: cleanMessage,
   });
 });
 
