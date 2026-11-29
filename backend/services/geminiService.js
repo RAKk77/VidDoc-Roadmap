@@ -61,8 +61,8 @@ function getGeminiClient() {
 
 /**
  * Build strict JSON response schema for the Roadmap call (or combined Audio call).
- * Keeping Roadmap JSON separate from Markdown Study Guide enables 2x-3x faster
- * parallel generation with cleaner Markdown and zero JSON-escaping overhead.
+ * Includes dedicated `preparation`, deep `coreConcept`, thorough `stepByStepGuide`,
+ * full multi-line `codeExample`, and complete `solutionWalkthrough` for every phase.
  */
 function buildRoadmapSchema({ includeDocumentationField = false, includeTranscriptField = false } = {}) {
   const properties = {
@@ -73,16 +73,16 @@ function buildRoadmapSchema({ includeDocumentationField = false, includeTranscri
     summary: {
       type: Type.STRING,
       description:
-        'A warm, crystal-clear 2-3 sentence plain-language interpretation explaining what this lesson teaches and why it matters.',
+        'A thorough, crystal-clear 4-5 sentence plain-language overview explaining what this lesson teaches, what problem it solves, and what the learner will be able to build afterward.',
     },
     prerequisites: {
       type: Type.ARRAY,
       items: { type: Type.STRING },
-      description: 'Short list of foundational skills or ideas helpful before starting.',
+      description: 'Concrete list of foundational skills, tools, or mental models to prepare before starting.',
     },
     roadmap: {
       type: Type.ARRAY,
-      description: 'Ordered step-by-step learning phases (5 to 8 focused milestones).',
+      description: 'Ordered deep step-by-step learning phases (6 to 10 comprehensive milestones).',
       items: {
         type: Type.OBJECT,
         properties: {
@@ -94,43 +94,53 @@ function buildRoadmapSchema({ includeDocumentationField = false, includeTranscri
           },
           durationEstimate: {
             type: Type.STRING,
-            description: 'Estimated study/practice time (e.g., "10 mins").',
+            description: 'Estimated study/practice time (e.g., "20 mins").',
           },
           simpleExplanation: {
             type: Type.STRING,
             description:
-              'A friendly 2-sentence "In simple words" intuition that makes the concept immediately click for a beginner.',
+              'A warm, crystal-clear 3-4 sentence "In simple words" intuition with an everyday analogy so beginners genuinely understand the big idea before seeing code.',
           },
           coreConcept: {
             type: Type.STRING,
             description:
-              'Clear, thorough 3-4 sentence explanation of WHAT this concept is, WHY it exists, and HOW it works under the hood.',
+              'Deep, thorough 5-7 sentence architectural explanation covering WHAT this concept is, WHY the problem exists without it, HOW it works internally step by step, and WHEN senior engineers use it.',
+          },
+          preparation: {
+            type: Type.STRING,
+            description:
+              'Thorough 3-5 sentence preparation & setup guide explaining exactly what to prepare BEFORE coding this phase (required tools, packages/commands, folder or file setup, and key concepts to keep in mind).',
           },
           stepByStepGuide: {
             type: Type.ARRAY,
             items: { type: Type.STRING },
             description:
-              '3 to 4 clear, sequential step-by-step walkthrough explanations showing how to think through and apply this concept.',
+              '4 to 6 thorough, sequential walkthrough steps (each 2-3 complete sentences explaining exact actions, reasoning, and how each step connects to the next).',
           },
           codeExample: {
             type: Type.STRING,
             description:
-              'A clean, practical, well-commented code snippet or CLI command illustrating this phase (return empty string "" if purely non-technical).',
+              'A COMPLETE, runnable, well-commented multi-line code example (15-35+ lines with line-by-line explanatory comments showing setup, core logic, and usage/output; return "" only if purely non-technical). NEVER write a tiny 2-3 line toy snippet.',
+          },
+          solutionWalkthrough: {
+            type: Type.STRING,
+            description:
+              'Deep problem-and-solution walkthrough (4-6 sentences): present a realistic bug, edge case, or feature challenge for this phase, explain why naive approaches fail, and walk through the exact complete engineering solution step by step.',
           },
           keyTakeaways: {
             type: Type.ARRAY,
             items: { type: Type.STRING },
-            description: '3 crisp, memorable mental models or key takeaways.',
+            description: '4 deep, memorable engineering rules, mental models, or gotchas (each 1-2 full sentences).',
           },
           realWorldExample: {
             type: Type.STRING,
             description:
-              'A relatable real-world analogy or practical project scenario showing where and why developers use this.',
+              'A rich, detailed 4-5 sentence real-world production project scenario showing the exact business problem, architectural decision, and real outcome.',
           },
           actionItems: {
             type: Type.ARRAY,
             items: { type: Type.STRING },
-            description: '3 concrete, checkable hands-on practice tasks.',
+            description: '4 concrete, progressive hands-on lab tasks with clear goals and how to verify success.',
           },
         },
         required: [
@@ -140,8 +150,10 @@ function buildRoadmapSchema({ includeDocumentationField = false, includeTranscri
           'durationEstimate',
           'simpleExplanation',
           'coreConcept',
+          'preparation',
           'stepByStepGuide',
           'codeExample',
+          'solutionWalkthrough',
           'keyTakeaways',
           'realWorldExample',
           'actionItems',
@@ -156,7 +168,7 @@ function buildRoadmapSchema({ includeDocumentationField = false, includeTranscri
     properties.documentationMarkdown = {
       type: Type.STRING,
       description:
-        'Comprehensive yet super easy-to-read GitHub Flavored Markdown study guide with simple interpretations, analogies, glossary table, commented code/commands, common mistakes, and self-check review questions.',
+        'Textbook-quality GitHub Flavored Markdown masterclass study guide with preparation guide, deep explanations, complete runnable code examples, worked solutions, common mistakes, and self-check quiz.',
     };
     required.push('documentationMarkdown');
   }
@@ -177,11 +189,10 @@ function buildRoadmapSchema({ includeDocumentationField = false, includeTranscri
 }
 
 /**
- * Proportionally condense long transcripts across 24 evenly-spaced timeline blocks
- * so beginning, middle, AND end chapters are all faithfully covered while keeping
- * prompt prefill ultra-fast (~16k tokens, ~1s prefill).
+ * Proportionally condense ultra-long transcripts across 24 evenly-spaced timeline blocks
+ * so beginning, middle, AND end chapters are all faithfully covered with rich instructor detail.
  */
-function condenseTranscriptToBudget(transcript, maxChars = 65000) {
+function condenseTranscriptToBudget(transcript, maxChars = 120000) {
   if (!transcript || transcript.length <= maxChars) return transcript;
 
   const slices = 24;
@@ -260,7 +271,7 @@ function buildLanguageRules(targetLanguage, forStudyGuideOnly = false) {
   }
 
   return `${sharedKhmerRules}
-- For \`summary\`, \`simpleExplanation\`, \`coreConcept\`, every item in \`stepByStepGuide\`, \`realWorldExample\`, \`keyTakeaways\`, and \`actionItems\`: write the English explanation first, then add a clear Khmer explanation on a new line prefixed with \`ខ្មែរ៖ \`.
+- For \`summary\`, \`simpleExplanation\`, \`coreConcept\`, \`preparation\`, every item in \`stepByStepGuide\`, \`solutionWalkthrough\`, \`realWorldExample\`, \`keyTakeaways\`, and \`actionItems\`: write the thorough, complete English explanation first, then add an equally rich, complete Khmer explanation on a new line prefixed with \`ខ្មែរ៖ \` (do NOT shorten or summarize the Khmer part — translate the full depth naturally!).
 - For \`phaseTitle\`: format as "English Title — ចំណងជើងជាភាសាខ្មែរ".`;
 }
 
@@ -283,21 +294,22 @@ ${descriptionBlock}`;
 
   if (mode === 'youtube_url') {
     const clipNote = isClippedLongVideo
-      ? 'Because this is a long course, the opening segment is attached as video+audio along with the official chapter outline above. Use BOTH the video segment AND the full chapter outline to cover the ENTIRE course thoroughly from start to finish with accurate timestamps and working code examples.'
-      : 'The YouTube video is attached directly as multimodal video+audio input. Watch and listen carefully (including spoken explanations, slides, and code shown on screen).';
+      ? 'Because this is a long course, the opening segment is attached as video+audio along with the official chapter outline above. Use BOTH the video segment AND the full chapter outline to teach the ENTIRE course in deep, textbook-level detail from start to finish with accurate timestamps, preparation guides, complete code examples, and worked solutions.'
+      : 'The YouTube video is attached directly as multimodal video+audio input. Watch and listen carefully (including spoken explanations, slides, diagrams, and code shown on screen).';
     return `${header}\n${clipNote}`;
   }
 
   if (mode === 'audio') {
-    return `${header}\nNo subtitles were found, so the compressed speech audio is attached. Transcribe the spoken content into \`transcript\` and generate the full roadmap and study guide.`;
+    return `${header}\nNo subtitles were found, so the compressed speech audio is attached. Transcribe the spoken content into \`transcript\` and generate the full, deep roadmap and study guide.`;
   }
 
-  const safeTranscript = condenseTranscriptToBudget(transcript, 65000);
+  const safeTranscript = condenseTranscriptToBudget(transcript, 120000);
   return `${header}\nVideo Transcript:\n"""\n${safeTranscript}\n"""`;
 }
 
 /**
- * Prompt #1 (Parallel): Structured Learning Roadmap JSON (fast & rich).
+ * Prompt #1 (Parallel): Deep Structured Learning Roadmap JSON with Preparation,
+ * Multi-line Code Examples, and Worked Solutions.
  */
 function buildRoadmapPrompt({
   metadata,
@@ -308,42 +320,44 @@ function buildRoadmapPrompt({
   includeDocumentation = false,
 }) {
   const totalSeconds = metadata.durationSeconds || 0;
-  let phaseRange = '4 to 5 focused, high-impact phases';
+  let phaseRange = '5 to 6 deep, comprehensive phases';
   if (totalSeconds >= 2700) {
-    phaseRange = '6 to 7 comprehensive phases covering the ENTIRE course from beginning to end';
+    phaseRange = '6 to 7 deep, comprehensive phases covering the ENTIRE course from beginning to end';
   } else if (totalSeconds >= 900) {
-    phaseRange = '5 to 6 focused phases covering all major topics';
+    phaseRange = '5 to 6 deep, comprehensive phases covering all major topics in depth';
   }
 
   const docRule = includeDocumentation
-    ? `\n2. A clear, concise **Markdown Study Guide** (\`documentationMarkdown\`, ~1,000–1,400 words) with Big Picture, Glossary table, Step-by-Step tutorial with commented code, Common Mistakes, and 4 Self-Check Quiz questions.`
+    ? `\n2. A textbook-quality **Markdown Study Guide** (\`documentationMarkdown\`, target **2,200–3,200 words**) with Big Picture & architecture diagram, Preparation & Environment Setup, Glossary table, Deep Step-by-Step tutorial with complete commented code examples, Worked Problems & Complete Solutions, Common Mistakes (Bad vs Good code), and 6 Self-Check Quiz questions with full explained answers.`
     : '';
 
-  return `You are a Principal Software Architect and Master Educator known for crisp, crystal-clear, step-by-step teaching.
-Explain every concept clearly and intuitively (no fluff or repetition) so a learner rapidly understands WHAT it is, WHY it matters, and HOW to build with it.
+  return `You are a Principal Software Architect and Master Educator famous for **deep-thinking, textbook-grade teaching**.
+STRICT DEPTH REQUIREMENT: **NEVER write short, generic, or surface-level summaries.** Think deeply through every concept, how to prepare for it, how it works internally, realistic complete code examples, and real problem-solving solutions so a student can truly master the topic from your guide alone.
 
 Produce:
-1. A sharp **${phaseRange}** learning roadmap where EVERY phase includes:
-   - \`simpleExplanation\`: 1-2 crisp "In simple words" sentences for beginners
-   - \`coreConcept\`: clear 2-3 sentence explanation of WHAT it is, WHY it matters, and HOW it works
-   - \`stepByStepGuide\`: 3 concise sequential walkthrough steps
-   - \`codeExample\`: clean, practical, well-commented code snippet or CLI command (or "" if purely conceptual)
-   - \`keyTakeaways\`: 2-3 memorable mental models / rules of thumb
-   - \`realWorldExample\`: 1-2 sentence real-world developer analogy or production use case
-   - \`actionItems\`: 2-3 concrete, checkable hands-on practice tasks${docRule}
+1. A deep **${phaseRange}** learning roadmap where EVERY SINGLE PHASE includes:
+   - \`simpleExplanation\`: Warm, crystal-clear **3–4 sentence** plain-language intuition + an everyday analogy so beginners genuinely understand WHY this exists before seeing code
+   - \`coreConcept\`: Deep **4–6 sentence** architectural explanation covering WHAT it is, WHY the problem exists without it, HOW it works internally under the hood, and WHEN senior engineers use it
+   - \`preparation\`: Detailed **3–4 sentence** "How to Prepare & Set Up" guide explaining exact prerequisites, packages/CLI commands to install, folder/file setup, and what mental model to have ready before coding this phase
+   - \`stepByStepGuide\`: **4 thorough sequential walkthrough steps** — each step MUST be **2–3 complete teaching sentences** explaining what to do, exact syntax/logic, and why it works
+   - \`codeExample\`: A **COMPLETE, runnable, production-quality multi-line code example (15–30 lines!)** with helpful inline comments explaining EVERY key line and expected output (NEVER write a tiny 2–4 line toy snippet; return "" only if purely non-technical)
+   - \`solutionWalkthrough\`: A deep **4–5 sentence Problem & Complete Solution walkthrough** — describe a realistic bug, pitfall, or feature challenge for this phase, explain why naive approaches break, and walk step by step through the clean production solution
+   - \`keyTakeaways\`: **3–4 deep engineering rules / mental models & gotchas** (each 1–2 full sentences)
+   - \`realWorldExample\`: A rich **3–4 sentence real-world production project scenario** (e.g., e-commerce checkout, auth dashboard, real-time API) showing the concrete problem, implementation choice, and outcome
+   - \`actionItems\`: **3–4 concrete, progressive hands-on lab tasks** specifying what to build and how to test/verify it${docRule}
 
 ${buildLanguageRules(targetLanguage, false)}
 
 ${buildSourceContextBlock({ metadata, mode, transcript, isClippedLongVideo })}
 
 Quality Rules:
-- Stay faithful to the video content; be clear, direct, and actionable (avoid wordy repetition).
-- Cover the FULL timeline of the video (beginning, middle, AND end).
+- Stay faithful to the video while teaching with true deep-thinking depth, concrete examples, clear preparation instructions, and complete worked solutions.
+- Cover the FULL timeline of the video (beginning, middle, AND end — do not rush or cut the later phases short).
 - Return ONLY valid JSON matching the schema.`;
 }
 
 /**
- * Prompt #2 (Parallel): Pure GitHub Flavored Markdown Study Guide (no JSON escaping overhead!).
+ * Prompt #2 (Parallel): Textbook-Quality Deep Markdown Study Guide (dedicated 16k output budget!).
  */
 function buildStudyGuidePrompt({
   metadata,
@@ -353,25 +367,28 @@ function buildStudyGuidePrompt({
   isClippedLongVideo = false,
 }) {
   const totalSeconds = metadata.durationSeconds || 0;
-  const docTarget = totalSeconds >= 2700 ? '1,600 to 2,200 words' : '1,100 to 1,600 words';
+  const docTarget = totalSeconds >= 2700 ? '3,200 to 4,500 words' : '2,500 to 3,500 words';
 
-  return `You are a Principal Software Architect and Master Educator writing a crystal-clear, textbook-quality **GitHub Flavored Markdown Study Guide** (target **${docTarget}**).
+  return `You are a Principal Software Architect and Master Educator writing a **deep-thinking, textbook-quality GitHub Flavored Markdown Study Guide & Solution Manual** (target **${docTarget}**).
+STRICT DEPTH REQUIREMENT: **NEVER write short or rushed summaries.** Explain every concept deeply, show exact preparation steps, provide complete runnable code examples with line-by-line explanations, and include full worked solutions.
 Output ONLY clean Markdown (do NOT wrap the entire document in a \`\`\`markdown code fence, and do NOT output JSON).
 
-Include these clear sections:
-1. **Big Picture & Mental Model** — what problem this technology/topic solves and how the pieces fit together.
-2. **Key Technical Terms Glossary** — clean Markdown table.
-3. **Deep Step-by-Step Tutorial Breakdown** — walk through every major topic from the video in logical order with intuitive analogies, clear reasoning, and well-commented fenced code blocks/commands.
-4. **Common Mistakes, Debugging Tips & Best Practices** — what beginners get wrong and how to fix it.
-5. **Hands-On Mini Practice Challenge & Self-Check Quiz** — 4 questions with clear, explained answers.
+Structure your guide with ALL 7 rich sections:
+1. **Big Picture, Architecture & Deep Mental Model** — deep explanation of the problem this technology solves, how all pieces connect, plus a clean ASCII architecture/data-flow diagram.
+2. **Preparation & Environment Setup Guide** — exact prerequisites, step-by-step installation/setup commands, recommended project folder structure, and a "Before You Start" checklist.
+3. **Comprehensive Technical Glossary** — rich Markdown table of 10–14 key technical terms with thorough meanings and when/why to use each.
+4. **Deep Step-by-Step Tutorial & Complete Code Examples** — dedicated subsections covering EVERY major topic/chapter in the video in logical order. For each topic, give: an intuitive analogy, deep explanation of how it works internally, a **complete runnable fenced code block (15–35+ lines)** with inline comments, a line-by-line explanation of key parts, and expected output.
+5. **Real-World Worked Problems & Complete Solutions** — walk through **2 to 3 realistic developer challenges** (Problem Statement → Deep Thinking & Design Plan → Complete Working Code Solution → Why This Solution Scales).
+6. **Common Mistakes, Debugging Checklist & Best Practices** — show side-by-side **❌ Common Mistake Code vs ✅ Correct Production Code** with clear explanations of why the bug happens and how to debug it.
+7. **Mastery Self-Check Quiz & Practice Challenges** — **6 conceptual + practical coding questions** with full, well-explained solutions.
 
 ${buildLanguageRules(targetLanguage, true)}
 
 ${buildSourceContextBlock({ metadata, mode, transcript, isClippedLongVideo })}
 
 Quality Rules:
-- Cover the FULL timeline of the video (beginning, middle, AND end).
-- Keep explanations crisp, insightful, and easy to study directly.`;
+- Cover the FULL timeline of the video thoroughly from beginning to end.
+- Make every explanation deeply educational, well-structured, and ready to study as a complete standalone handbook.`;
 }
 
 /**
@@ -477,8 +494,11 @@ export async function generateLessonArtifacts({
       }
 
       if (supportsThinkingLevel(model)) {
-        // MINIMAL thinking eliminates 10-25s hidden thinking latency while keeping full Gemini 3 Flash quality
-        config.thinkingConfig = { thinkingLevel: 'MINIMAL' };
+        // Use LOW thinking for heavy structured Roadmap JSON (stays fast & avoids timeouts)
+        // and MEDIUM deep thinking for the textbook Markdown Study Guide!
+        config.thinkingConfig = {
+          thinkingLevel: label === 'study-guide' ? 'MEDIUM' : 'LOW',
+        };
       }
 
       const response = await ai.models.generateContent({
@@ -491,6 +511,18 @@ export async function generateLessonArtifacts({
       if (!text || !text.trim()) {
         throw new Error(`Model ${model} returned an empty response for ${label}.`);
       }
+
+      // If structured JSON response got truncated, throw retryable error so fallback can complete it cleanly
+      if (responseSchema) {
+        try {
+          JSON.parse(text);
+        } catch {
+          const truncErr = new Error(`Model ${model} returned truncated JSON for ${label}.`);
+          truncErr.status = 500;
+          throw truncErr;
+        }
+      }
+
       console.log(`[geminiService] ${model} (${mode}/${label}) completed in ${Date.now() - t0}ms`);
       return text;
     };
@@ -603,12 +635,13 @@ export async function generateLessonArtifacts({
       includeTranscriptField: false,
     });
 
-    // Run Roadmap JSON and Markdown Study Guide IN PARALLEL (2.5x-3.5x faster wall-clock latency!)
+    // Run Roadmap JSON and Markdown Study Guide IN PARALLEL with generous 32k token budgets
+    // (includes thinking tokens so deep bilingual output NEVER truncates JSON!).
     const [roadmapRaw, studyGuideRaw] = await Promise.all([
       runGeminiTask({
         label: 'roadmap',
         responseSchema: roadmapSchema,
-        maxOutputTokens: 8192,
+        maxOutputTokens: 32768,
         initialClipped: Boolean(initialYouTubeMeta?.isClipped),
         buildContents: (useSafeFallback) => {
           const media = makeMediaPart(useSafeFallback);
@@ -626,7 +659,7 @@ export async function generateLessonArtifacts({
       runGeminiTask({
         label: 'study-guide',
         responseSchema: null,
-        maxOutputTokens: 6144,
+        maxOutputTokens: 32768,
         initialClipped: Boolean(initialYouTubeMeta?.isClipped),
         buildContents: (useSafeFallback) => {
           const media = makeMediaPart(useSafeFallback);

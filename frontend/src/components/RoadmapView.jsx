@@ -13,6 +13,8 @@ import {
   Code2,
   Copy,
   Check,
+  Wrench,
+  Sparkles,
 } from 'lucide-react';
 import RichText from './RichText.jsx';
 
@@ -221,6 +223,20 @@ const RoadmapView = memo(function RoadmapView({
                   className="mt-4 text-sm text-claude-subtext dark:text-claude-darkMuted"
                 />
 
+                {/* Preparation & Setup Guide */}
+                {phase.preparation && (
+                  <div className="mt-4 rounded-2xl border border-claude-blue/20 bg-claude-blue/[0.05] p-4 dark:border-claude-blue/25 dark:bg-claude-blue/[0.08]">
+                    <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-claude-blue">
+                      <Wrench className="h-3.5 w-3.5" />
+                      {t.preparationTitle || 'Preparation & Setup'}
+                    </div>
+                    <RichText
+                      text={phase.preparation}
+                      className="text-sm text-claude-ink dark:text-claude-cream"
+                    />
+                  </div>
+                )}
+
                 {/* Detailed Numbered Step-by-Step Walkthrough */}
                 {Array.isArray(phase.stepByStepGuide) && phase.stepByStepGuide.length > 0 && (
                   <div className="mt-5 rounded-2xl border border-claude-border bg-claude-cream/85 p-4 dark:border-claude-darkBorder dark:bg-claude-obsidian/55">
@@ -252,6 +268,20 @@ const RoadmapView = memo(function RoadmapView({
                     copyLabel={t.copyCode || 'Copy'}
                     copiedLabel={t.copied || 'Copied!'}
                   />
+                )}
+
+                {/* Deep Problem & Complete Solution Walkthrough */}
+                {phase.solutionWalkthrough && (
+                  <div className="mt-4 rounded-2xl border border-claude-olive/25 bg-claude-olive/[0.06] p-4 dark:border-claude-olive/30 dark:bg-claude-olive/[0.1]">
+                    <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-claude-olive">
+                      <Sparkles className="h-3.5 w-3.5" />
+                      {t.solutionTitle || 'Problem & Complete Solution'}
+                    </div>
+                    <RichText
+                      text={phase.solutionWalkthrough}
+                      className="text-sm text-claude-ink dark:text-claude-cream"
+                    />
+                  </div>
                 )}
 
                 {/* Responsive Two-Column Knowledge Grid on Medium/Large Screens */}

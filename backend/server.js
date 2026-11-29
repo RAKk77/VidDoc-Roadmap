@@ -39,8 +39,8 @@ app.get('/api/health', (_req, res) => {
   res.status(200).json({
     status: 'ok',
     service: 'VidDoc Roadmap API',
-    version: '2.3.0',
-    engine: 'parallel-minimal-gemini+keyless-innertube',
+    version: '2.4.0',
+    engine: 'deep-thinking-parallel-gemini+keyless-innertube',
     timestamp: new Date().toISOString(),
   });
 });

@@ -26,6 +26,7 @@ const RichText = memo(function RichText({ text = '', className = '' }) {
   if (!text) return null;
 
   const lines = String(text)
+    .replace(/\s+(?=ខ្មែរ៖)/g, '\n')
     .split('\n')
     .filter((line) => line.trim() !== '');
 
