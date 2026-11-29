@@ -80,6 +80,11 @@ export const translations = {
     stepsCompleted: (done, total, pct) =>
       `${done} of ${total} practice steps completed (${pct}%)`,
     reset: 'Reset',
+    expandAll: 'Expand All',
+    collapseAll: 'Collapse All',
+    studioBuildingTitle: 'Building your deep learning roadmap & study guide...',
+    studioBuildingSubtitle:
+      'Dual AI models are crafting your preparation guide, complete code examples, and worked solutions in parallel.',
     phase: 'Phase',
     inSimpleWords: 'In Simple Words',
     preparationTitle: 'Preparation & Setup',
@@ -178,6 +183,11 @@ export const translations = {
     stepsCompleted: (done, total, pct) =>
       `បានបញ្ចប់ ${done} ក្នុងចំណោម ${total} ជំហានអនុវត្ត (${pct}%)`,
     reset: 'កំណត់ឡើងវិញ',
+    expandAll: 'ពង្រីកទាំងអស់',
+    collapseAll: 'បង្រួមទាំងអស់',
+    studioBuildingTitle: 'កំពុងបង្កើតផែនទីសិក្សា និងឯកសារមេរៀនលម្អិត...',
+    studioBuildingSubtitle:
+      'ប្រព័ន្ធ AI ទាំងពីរកំពុងរៀបចំការណែនាំមុនចាប់ផ្តើម កូដគំរូពេញលេញ និងដំណោះស្រាយព្រមគ្នា ។',
     phase: 'ដំណាក់កាលទី',
     inSimpleWords: 'ពន្យល់ងាយយល់',
     preparationTitle: 'ការរៀបចំមុនចាប់ផ្តើម',

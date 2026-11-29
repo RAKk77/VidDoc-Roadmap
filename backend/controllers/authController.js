@@ -1,6 +1,13 @@
 import crypto from 'node:crypto';
 import { query } from '../config/db.js';
-import { hashPassword, verifyPassword, signToken, isValidGmail } from '../utils/authUtils.js';
+import {
+  hashPassword,
+  verifyPassword,
+  signToken,
+  isValidGmail,
+  createOAuthState,
+  verifyOAuthState,
+} from '../utils/authUtils.js';
 import { getUserQuota } from '../services/quotaService.js';
 
 function sanitizeUser(row) {
@@ -127,6 +134,7 @@ export function googleOAuthRedirect(_req, res) {
     scope: 'openid email profile',
     prompt: 'select_account',
     access_type: 'online',
+    state: createOAuthState(),
   });
 
   return res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
@@ -149,6 +157,7 @@ export async function googleOAuthCallback(req, res) {
 
     const code = String(req.query?.code || '');
     const oauthError = String(req.query?.error || '');
+    const state = String(req.query?.state || '');
 
     if (oauthError) {
       return res.redirect(
@@ -159,6 +168,12 @@ export async function googleOAuthCallback(req, res) {
     if (!code) {
       return res.redirect(
         `${frontendUrl}/?auth_error=${encodeURIComponent('Missing Google authorization code.')}`
+      );
+    }
+
+    if (!verifyOAuthState(state)) {
+      return res.redirect(
+        `${frontendUrl}/?auth_error=${encodeURIComponent('Invalid or expired sign-in session. Please try again.')}`
       );
     }
 
@@ -324,8 +339,8 @@ export async function login(req, res, next) {
       return res.status(400).json({ error: 'Please use a valid Gmail address (example@gmail.com).' });
     }
 
-    if (password.length < 6) {
-      return res.status(400).json({ error: 'Password must be at least 6 characters long.' });
+    if (password.length < 6 || password.length > 128) {
+      return res.status(400).json({ error: 'Password must be between 6 and 128 characters long.' });
     }
 
     const result = await query(

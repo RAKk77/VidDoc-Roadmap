@@ -58,6 +58,68 @@ function sanitizePayloadStrings(value) {
   return value;
 }
 
+/**
+ * Safely parse JSON returned by Gemini even if a fallback model wraps it in markdown fences.
+ */
+function safeParseGeminiJson(rawText) {
+  const cleaned = String(rawText || '')
+    .trim()
+    .replace(/^```(?:json)?\s*\n?/i, '')
+    .replace(/\n?```\s*$/, '')
+    .trim();
+  return JSON.parse(cleaned);
+}
+
+/**
+ * Strip accidental outer triple-backtick fences from a codeExample string.
+ */
+function cleanCodeSnippet(code) {
+  if (typeof code !== 'string') return '';
+  return code
+    .trim()
+    .replace(/^```[a-zA-Z0-9_-]*\s*\n?/, '')
+    .replace(/\n?```\s*$/, '')
+    .trim();
+}
+
+/**
+ * Normalize parsed Roadmap payload so every phase has guaranteed types and clean formatting
+ * (zero chance of frontend runtime crash even on edge-case fallback responses).
+ */
+function normalizeRoadmapPayload(parsed, fallbackTitle) {
+  const safeString = (val) => (typeof val === 'string' ? val.trim() : '');
+  const safeStringArray = (arr) =>
+    Array.isArray(arr) ? arr.map((item) => safeString(item)).filter(Boolean) : [];
+
+  const rawPhases = Array.isArray(parsed?.roadmap) ? parsed.roadmap : [];
+  const roadmap = rawPhases
+    .filter((p) => p && typeof p === 'object')
+    .map((phase, idx) => ({
+      stepNumber: Number.isInteger(phase.stepNumber) && phase.stepNumber > 0 ? phase.stepNumber : idx + 1,
+      phaseTitle: safeString(phase.phaseTitle) || `Phase ${idx + 1}`,
+      timestamp: safeString(phase.timestamp) || `Part ${idx + 1}`,
+      durationEstimate: safeString(phase.durationEstimate) || '15 mins',
+      simpleExplanation: safeString(phase.simpleExplanation),
+      coreConcept: safeString(phase.coreConcept),
+      preparation: safeString(phase.preparation),
+      stepByStepGuide: safeStringArray(phase.stepByStepGuide),
+      codeExample: cleanCodeSnippet(phase.codeExample),
+      solutionWalkthrough: safeString(phase.solutionWalkthrough),
+      keyTakeaways: safeStringArray(phase.keyTakeaways),
+      realWorldExample: safeString(phase.realWorldExample),
+      actionItems: safeStringArray(phase.actionItems),
+    }));
+
+  return {
+    title: safeString(parsed?.title) || fallbackTitle || 'Video Lesson',
+    summary: safeString(parsed?.summary),
+    prerequisites: safeStringArray(parsed?.prerequisites),
+    roadmap,
+    documentationMarkdown: safeString(parsed?.documentationMarkdown),
+    transcript: safeString(parsed?.transcript),
+  };
+}
+
 function getGeminiClient() {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
@@ -531,10 +593,10 @@ export async function generateLessonArtifacts({
         throw new Error(`Model ${model} returned an empty response for ${label}.`);
       }
 
-      // If structured JSON response got truncated, throw retryable error so fallback can complete it cleanly
+      // If structured JSON response got truncated or malformed, throw retryable error so fallback completes cleanly
       if (responseSchema) {
         try {
-          JSON.parse(text);
+          safeParseGeminiJson(text);
         } catch {
           const truncErr = new Error(`Model ${model} returned truncated JSON for ${label}.`);
           truncErr.status = 500;
@@ -621,15 +683,8 @@ export async function generateLessonArtifacts({
         maxOutputTokens: 32768,
       });
 
-      const parsed = sanitizePayloadStrings(JSON.parse(rawText));
-      return {
-        title: parsed.title || metadata.title,
-        summary: parsed.summary || '',
-        prerequisites: Array.isArray(parsed.prerequisites) ? parsed.prerequisites : [],
-        roadmap: Array.isArray(parsed.roadmap) ? parsed.roadmap : [],
-        documentationMarkdown: parsed.documentationMarkdown || '',
-        transcript: parsed.transcript || '',
-      };
+      const parsed = sanitizePayloadStrings(safeParseGeminiJson(rawText));
+      return normalizeRoadmapPayload(parsed, metadata.title);
     }
 
     if (mode === 'youtube_url' && !youtubeUrl) {
@@ -697,7 +752,8 @@ export async function generateLessonArtifacts({
       }),
     ]);
 
-    const parsed = sanitizePayloadStrings(JSON.parse(roadmapRaw));
+    const parsed = sanitizePayloadStrings(safeParseGeminiJson(roadmapRaw));
+    const normalized = normalizeRoadmapPayload(parsed, metadata.title);
     const cleanMarkdown = sanitizeKhmerString(
       studyGuideRaw
         .trim()
@@ -707,10 +763,10 @@ export async function generateLessonArtifacts({
     );
 
     return {
-      title: parsed.title || metadata.title,
-      summary: parsed.summary || '',
-      prerequisites: Array.isArray(parsed.prerequisites) ? parsed.prerequisites : [],
-      roadmap: Array.isArray(parsed.roadmap) ? parsed.roadmap : [],
+      title: normalized.title,
+      summary: normalized.summary,
+      prerequisites: normalized.prerequisites,
+      roadmap: normalized.roadmap,
       documentationMarkdown: cleanMarkdown,
       transcript: transcript || '',
     };

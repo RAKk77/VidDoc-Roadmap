@@ -92,7 +92,7 @@ const Sidebar = memo(function Sidebar({
       />
 
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-[85vw] max-w-[310px] flex-col border-r border-claude-border bg-claude-sand/95 backdrop-blur-md transition-transform duration-300 ease-out dark:border-claude-darkBorder dark:bg-claude-surface/95 lg:static lg:w-72 lg:max-w-none lg:translate-x-0 xl:w-80 ${
+        className={`safe-top safe-bottom fixed inset-y-0 left-0 z-40 flex w-[85vw] max-w-[310px] flex-col border-r border-claude-border bg-claude-sand/95 backdrop-blur-md transition-transform duration-300 ease-out dark:border-claude-darkBorder dark:bg-claude-surface/95 lg:static lg:w-72 lg:max-w-none lg:translate-x-0 xl:w-80 ${
           isOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
         }`}
       >

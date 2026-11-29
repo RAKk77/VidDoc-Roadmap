@@ -15,6 +15,8 @@ import {
   Check,
   Wrench,
   Sparkles,
+  ChevronDown,
+  ChevronsUpDown,
 } from 'lucide-react';
 import RichText from './RichText.jsx';
 
@@ -75,6 +77,38 @@ const RoadmapView = memo(function RoadmapView({
   onToggleItem,
   onResetProgress,
 }) {
+  const [collapsedPhases, setCollapsedPhases] = useState({});
+
+  const togglePhaseCollapsed = (stepNumber) => {
+    setCollapsedPhases((prev) => ({
+      ...prev,
+      [stepNumber]: !prev[stepNumber],
+    }));
+  };
+
+  const allCollapsed =
+    roadmap.length > 0 && roadmap.every((phase) => Boolean(collapsedPhases[phase.stepNumber]));
+
+  const handleToggleAll = () => {
+    if (allCollapsed) {
+      setCollapsedPhases({});
+    } else {
+      const next = {};
+      roadmap.forEach((phase) => {
+        next[phase.stepNumber] = true;
+      });
+      setCollapsedPhases(next);
+    }
+  };
+
+  const handleJumpToPhase = (stepNumber) => {
+    setCollapsedPhases((prev) => ({ ...prev, [stepNumber]: false }));
+    const el = document.getElementById(`roadmap-phase-${lessonId}-${stepNumber}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
   const totalActions = roadmap.reduce(
     (acc, step) => acc + (Array.isArray(step.actionItems) ? step.actionItems.length : 0),
     0
@@ -117,16 +151,29 @@ const RoadmapView = memo(function RoadmapView({
             </p>
           </div>
 
-          {completedCount > 0 && (
-            <button
-              type="button"
-              onClick={() => onResetProgress(lessonId)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-claude-border bg-claude-cream px-3 py-1.5 text-xs font-medium text-claude-subtext transition hover:border-claude-terracotta/40 hover:text-claude-ink dark:border-claude-darkBorder dark:bg-claude-elevated dark:text-claude-darkMuted dark:hover:text-claude-cream"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              {t.reset}
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {roadmap.length > 1 && (
+              <button
+                type="button"
+                onClick={handleToggleAll}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-claude-border bg-claude-cream px-3 py-1.5 text-xs font-medium text-claude-subtext transition hover:border-claude-terracotta/40 hover:text-claude-ink active:scale-[0.98] dark:border-claude-darkBorder dark:bg-claude-elevated dark:text-claude-darkMuted dark:hover:text-claude-cream"
+              >
+                <ChevronsUpDown className="h-3.5 w-3.5" />
+                {allCollapsed ? t.expandAll || 'Expand All' : t.collapseAll || 'Collapse All'}
+              </button>
+            )}
+
+            {completedCount > 0 && (
+              <button
+                type="button"
+                onClick={() => onResetProgress(lessonId)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-claude-border bg-claude-cream px-3 py-1.5 text-xs font-medium text-claude-subtext transition hover:border-claude-terracotta/40 hover:text-claude-ink active:scale-[0.98] dark:border-claude-darkBorder dark:bg-claude-elevated dark:text-claude-darkMuted dark:hover:text-claude-cream"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                {t.reset}
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="h-2.5 w-full overflow-hidden rounded-full bg-claude-sand dark:bg-claude-elevated">
@@ -135,6 +182,35 @@ const RoadmapView = memo(function RoadmapView({
             style={{ width: `${progressPercent}%` }}
           />
         </div>
+
+        {/* Quick Phase Jump Pills for effortless study navigation on mobile & desktop */}
+        {roadmap.length > 1 && (
+          <div className="mt-4 flex flex-wrap items-center gap-1.5">
+            {roadmap.map((phase) => {
+              const pItems = Array.isArray(phase.actionItems) ? phase.actionItems : [];
+              const pDone =
+                pItems.length > 0 &&
+                pItems.every((_, idx) => completedItems[`${lessonId}:${phase.stepNumber}:${idx}`]);
+              return (
+                <button
+                  key={phase.stepNumber}
+                  type="button"
+                  onClick={() => handleJumpToPhase(phase.stepNumber)}
+                  className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-medium transition active:scale-95 ${
+                    pDone
+                      ? 'border-claude-olive/40 bg-claude-olive/10 text-claude-olive'
+                      : 'border-claude-border bg-claude-cream/80 text-claude-subtext hover:border-claude-terracotta/40 hover:text-claude-ink dark:border-claude-darkBorder dark:bg-claude-elevated/70 dark:text-claude-darkMuted dark:hover:text-claude-cream'
+                  }`}
+                >
+                  {pDone && <CheckCircle2 className="h-3 w-3" />}
+                  <span>
+                    {t.phase} {phase.stepNumber}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Interactive Vertical Timeline */}
@@ -145,12 +221,14 @@ const RoadmapView = memo(function RoadmapView({
             (_, idx) => completedItems[`${lessonId}:${phase.stepNumber}:${idx}`]
           ).length;
           const isPhaseDone = items.length > 0 && phaseCompletedCount === items.length;
+          const isCollapsed = Boolean(collapsedPhases[phase.stepNumber]);
           const staggerClass = `stagger-${Math.min(index + 1, 6)}`;
 
           return (
             <div
               key={phase.stepNumber}
-              className={`animate-fade-up cv-auto ${staggerClass} relative flex flex-col gap-3 sm:flex-row sm:gap-5`}
+              id={`roadmap-phase-${lessonId}-${phase.stepNumber}`}
+              className={`animate-fade-up cv-auto scroll-mt-24 ${staggerClass} relative flex flex-col gap-3 sm:flex-row sm:gap-5`}
             >
               {/* Phase Number Indicator */}
               <div className="flex items-center gap-3 sm:block">
@@ -200,8 +278,24 @@ const RoadmapView = memo(function RoadmapView({
                         {phase.durationEstimate}
                       </span>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => togglePhaseCollapsed(phase.stepNumber)}
+                      aria-expanded={!isCollapsed}
+                      aria-label={isCollapsed ? 'Expand phase' : 'Collapse phase'}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-claude-border bg-claude-cream/80 text-claude-subtext transition hover:border-claude-terracotta/40 hover:text-claude-ink active:scale-95 dark:border-claude-darkBorder dark:bg-claude-elevated dark:text-claude-darkMuted dark:hover:text-claude-cream"
+                    >
+                      <ChevronDown
+                        className={`h-4 w-4 transition-transform duration-300 ${
+                          isCollapsed ? '-rotate-90' : 'rotate-0'
+                        }`}
+                      />
+                    </button>
                   </div>
                 </div>
+
+                {!isCollapsed && (
+                  <div className="animate-fade-in">
 
                 {/* "In Simple Words" Easy Interpretation Callout */}
                 {phase.simpleExplanation && (
@@ -362,6 +456,8 @@ const RoadmapView = memo(function RoadmapView({
                         );
                       })}
                     </ul>
+                  </div>
+                )}
                   </div>
                 )}
               </div>

@@ -54,7 +54,7 @@ const UrlInputBar = memo(function UrlInputBar({
   };
 
   return (
-    <header className="sticky top-0 z-20 border-b border-claude-border/80 bg-claude-cream/90 backdrop-blur-lg transition-colors duration-300 dark:border-claude-darkBorder/80 dark:bg-claude-obsidian/90">
+    <header className="safe-top sticky top-0 z-20 border-b border-claude-border/80 bg-claude-cream/90 backdrop-blur-lg transition-colors duration-300 dark:border-claude-darkBorder/80 dark:bg-claude-obsidian/90">
       <div className="mx-auto max-w-6xl px-3.5 py-2.5 sm:px-6 sm:py-3.5 lg:px-8">
         {/* Mobile & Tablet Sleek App Bar Row */}
         <div className="mb-2.5 flex items-center justify-between gap-2 lg:hidden">
@@ -187,7 +187,7 @@ const UrlInputBar = memo(function UrlInputBar({
                     ? t.limitReachedPlaceholder(quota.usedToday, quota.dailyLimit)
                     : t.urlPlaceholder
                 }
-                className="w-full rounded-xl bg-claude-cream/70 py-2.5 pl-9 pr-8 text-xs text-claude-ink placeholder-claude-muted outline-none transition focus:bg-claude-cream dark:bg-claude-obsidian/50 dark:text-claude-cream dark:placeholder-claude-darkMuted dark:focus:bg-claude-obsidian sm:text-sm md:bg-transparent md:py-2 md:dark:bg-transparent"
+                className="w-full rounded-xl bg-claude-cream/70 py-2.5 pl-9 pr-8 text-[16px] text-claude-ink placeholder-claude-muted outline-none transition focus:bg-claude-cream dark:bg-claude-obsidian/50 dark:text-claude-cream dark:placeholder-claude-darkMuted dark:focus:bg-claude-obsidian sm:text-sm md:bg-transparent md:py-2 md:dark:bg-transparent"
               />
               {url && !isProcessing && (
                 <button

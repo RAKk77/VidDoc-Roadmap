@@ -5,8 +5,16 @@
 @layer base {
   html {
     scroll-behavior: smooth;
-    font-family: 'Poppins', 'Siemreap', 'Noto Sans Khmer', 'Khmer OS Siemreap', system-ui, -apple-system, sans-serif;
+    font-family: 'Poppins', 'Siemreap', 'Noto Sans Khmer', 'Khmer OS Siemreap', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, system-ui, sans-serif;
     -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    scrollbar-width: thin;
+    scrollbar-color: #E8E6DC transparent;
+  }
+
+  html.dark {
+    scrollbar-color: #2F2E2A transparent;
   }
 
   html[lang='km'] body {
@@ -18,8 +26,19 @@
   body {
     line-height: 1.75;
     text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     font-feature-settings: 'kern' 1, 'liga' 1;
     overflow-wrap: break-word;
+    overscroll-behavior-y: none;
+  }
+
+  /* Eliminate 300ms mobile tap delay on iOS Safari & Android Chrome */
+  button,
+  a,
+  select,
+  input {
+    touch-action: manipulation;
   }
 
   /* Prevent Chrome/Safari/Edge built-in page translation from breaking code snippets */
@@ -48,6 +67,25 @@
 }
 
 @layer utilities {
+  /* Dynamic viewport height: prevents bottom clipping on iOS Safari & Android Chrome */
+  .h-app-screen {
+    height: 100vh;
+    height: 100dvh;
+  }
+
+  .safe-top {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  .safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .scroll-touch {
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
+  }
+
   .stagger-1 {
     animation-delay: 50ms;
   }
@@ -73,6 +111,23 @@
   .cv-auto {
     content-visibility: auto;
     contain-intrinsic-size: 1px 280px;
+  }
+  .shimmer-surface {
+    position: relative;
+    overflow: hidden;
+  }
+  .shimmer-surface::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(217, 119, 87, 0.12) 50%,
+      transparent 100%
+    );
+    animation: shimmer 1.65s infinite linear;
   }
 }
 

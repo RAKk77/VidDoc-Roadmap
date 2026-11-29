@@ -184,11 +184,13 @@ export default function GoogleConnectModal({
                 <input
                   type="email"
                   required
+                  maxLength={254}
+                  autoComplete="email"
                   autoFocus
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder={t.enterGmailPlaceholder}
-                  className="w-full rounded-xl border border-claude-border bg-white py-3 pl-10 pr-4 text-sm text-claude-ink placeholder-claude-muted outline-none transition focus:border-[#3385FF] focus:ring-2 focus:ring-[#3385FF]/20 dark:border-claude-darkBorder dark:bg-claude-obsidian/70 dark:text-claude-cream dark:placeholder-claude-darkMuted"
+                  className="w-full rounded-xl border border-claude-border bg-white py-3 pl-10 pr-4 text-[16px] text-claude-ink placeholder-claude-muted outline-none transition focus:border-[#3385FF] focus:ring-2 focus:ring-[#3385FF]/20 dark:border-claude-darkBorder dark:bg-claude-obsidian/70 dark:text-claude-cream dark:placeholder-claude-darkMuted sm:text-sm"
                 />
               </div>
 
@@ -199,10 +201,12 @@ export default function GoogleConnectModal({
                   type={showPassword ? 'text' : 'password'}
                   required
                   minLength={6}
+                  maxLength={128}
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder={t.enterPasswordPlaceholder}
-                  className="w-full rounded-xl border border-claude-border bg-white py-3 pl-10 pr-10 text-sm text-claude-ink placeholder-claude-muted outline-none transition focus:border-[#3385FF] focus:ring-2 focus:ring-[#3385FF]/20 dark:border-claude-darkBorder dark:bg-claude-obsidian/70 dark:text-claude-cream dark:placeholder-claude-darkMuted"
+                  className="w-full rounded-xl border border-claude-border bg-white py-3 pl-10 pr-10 text-[16px] text-claude-ink placeholder-claude-muted outline-none transition focus:border-[#3385FF] focus:ring-2 focus:ring-[#3385FF]/20 dark:border-claude-darkBorder dark:bg-claude-obsidian/70 dark:text-claude-cream dark:placeholder-claude-darkMuted sm:text-sm"
                 />
                 <button
                   type="button"

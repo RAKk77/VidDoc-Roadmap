@@ -18,6 +18,7 @@ import UrlInputBar from './components/UrlInputBar.jsx';
 import RoadmapView from './components/RoadmapView.jsx';
 import RichText from './components/RichText.jsx';
 import Footer from './components/Footer.jsx';
+import ProcessingStudioCard from './components/ProcessingStudioCard.jsx';
 
 // Lazy-load heavier secondary modules so initial page paint is fast and snappy
 const DocumentationView = lazy(() => import('./components/DocumentationView.jsx'));
@@ -409,7 +410,7 @@ export default function App() {
   const { activeLesson } = state;
 
   return (
-    <div className="flex h-screen overflow-hidden bg-claude-cream text-claude-ink transition-colors duration-300 dark:bg-claude-obsidian dark:text-claude-cream">
+    <div className="h-app-screen flex overflow-hidden bg-claude-cream text-claude-ink transition-colors duration-300 dark:bg-claude-obsidian dark:text-claude-cream">
       {/* Left Responsive Library Sidebar */}
       <Sidebar
         user={state.user}
@@ -463,7 +464,7 @@ export default function App() {
           onSubmit={handleProcessVideo}
         />
 
-        <main className="flex flex-1 flex-col overflow-y-auto">
+        <main className="scroll-touch safe-bottom flex flex-1 flex-col overflow-y-auto">
           <div className="mx-auto w-full max-w-5xl flex-1 space-y-6 px-4 py-6 sm:px-6 sm:py-8 lg:px-10 lg:py-10">
             {/* Error Banner */}
             {state.error && (
@@ -520,6 +521,8 @@ export default function App() {
                 <Loader2 className="mb-3 h-8 w-8 animate-spin text-claude-terracotta" />
                 <p className="text-sm font-medium">{t.openingStudio}</p>
               </div>
+            ) : state.isProcessing && !activeLesson ? (
+              <ProcessingStudioCard processingStage={state.processingStage} t={t} />
             ) : !activeLesson ? (
               /* Clean Claude Enterprise Editorial Hero & Animated Workflow */
               <div className="space-y-7 py-3 sm:space-y-9 sm:py-6">

@@ -6,14 +6,65 @@ import { getUserQuota, recordUrlUsage } from '../services/quotaService.js';
 const SUPPORTED_LANGUAGES = new Set(['English', 'English + Khmer']);
 
 /**
- * Validate that a string is a well-formed HTTP/HTTPS URL.
+ * Check if a hostname or IP points to loopback, private LAN, or cloud metadata (SSRF defense).
+ */
+function isPrivateOrBlockedHost(hostname) {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (
+    !host ||
+    host === 'localhost' ||
+    host === '0.0.0.0' ||
+    host === '::1' ||
+    host === '::' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host.endsWith('.localhost')
+  ) {
+    return true;
+  }
+
+  // Block IPv4 loopback (127.0.0.0/8), private LAN (10/8, 172.16/12, 192.168/16),
+  // link-local / AWS+Render metadata (169.254.0.0/16), CGNAT (100.64.0.0/10)
+  const ipv4Match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4Match) {
+    const [, a, b] = ipv4Match.map(Number);
+    if (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127)
+    ) {
+      return true;
+    }
+  }
+
+  // Block IPv6 unique-local (fc00::/7) and link-local (fe80::/10)
+  if (/^(fc|fd|fe[89ab])/i.test(host) && host.includes(':')) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Validate that a string is a safe, well-formed public HTTP/HTTPS video URL (SSRF-safe).
  */
 function validateVideoUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== 'string') return null;
   const trimmed = rawUrl.trim();
+  if (trimmed.length > 2048) return null;
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    if (parsed.username || parsed.password) {
+      return null;
+    }
+    if (isPrivateOrBlockedHost(parsed.hostname)) {
       return null;
     }
     return parsed.toString();
@@ -133,6 +184,14 @@ export async function processLesson(req, res, next) {
       audioPath: extracted.audioPath,
       targetLanguage,
     });
+
+    if (!Array.isArray(generated.roadmap) || generated.roadmap.length === 0) {
+      const genErr = new Error(
+        'AI could not structure a complete roadmap from this video. Please try again.'
+      );
+      genErr.statusCode = 502;
+      throw genErr;
+    }
 
     // 5. Persist lesson scoped to user with 7-day automatic expiry
     const roadmapPayload = {

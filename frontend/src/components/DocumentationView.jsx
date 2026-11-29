@@ -94,7 +94,17 @@ export default function DocumentationView({ title, markdown = '', t }) {
             remarkPlugins={[remarkGfm]}
             components={{
               code: ({ node, ...props }) => <code translate="no" {...props} />,
-              pre: ({ node, ...props }) => <pre translate="no" {...props} />,
+              pre: ({ node, ...props }) => (
+                <pre translate="no" className="overflow-x-auto" {...props} />
+              ),
+              table: ({ node, ...props }) => (
+                <div className="my-4 w-full overflow-x-auto rounded-xl">
+                  <table {...props} />
+                </div>
+              ),
+              a: ({ node, ...props }) => (
+                <a target="_blank" rel="noopener noreferrer" {...props} />
+              ),
             }}
           >
             {markdown}

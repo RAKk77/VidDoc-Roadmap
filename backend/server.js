@@ -7,11 +7,15 @@ import lessonRoutes from './routes/lessonRoutes.js';
 import { testConnection, initDatabaseSchema } from './config/db.js';
 import { seedDefaultAdmin, purgeExpiredLessons } from './services/quotaService.js';
 import { getActiveGeminiModels } from './services/geminiService.js';
+import { securityHeaders, globalApiLimiter } from './middleware/securityMiddleware.js';
 
 dotenv.config();
 
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
+app.use(securityHeaders);
+app.use(globalApiLimiter);
 
 const PORT = Number(process.env.PORT || 5000);
 const CORS_ORIGIN = process.env.CORS_ORIGIN || 'http://localhost:5173';
@@ -40,7 +44,7 @@ app.get('/api/health', (_req, res) => {
   res.status(200).json({
     status: 'ok',
     service: 'VidDoc Roadmap API',
-    version: '2.5.0',
+    version: '3.0.0',
     engine: 'dual-gemini+keyless-innertube',
     models: getActiveGeminiModels(),
     timestamp: new Date().toISOString(),
@@ -57,7 +61,7 @@ app.use((_req, res) => {
   res.status(404).json({ error: 'API route not found.' });
 });
 
-// Centralized error handler
+// Centralized error handler (sanitizes internal DB/stack details in production)
 app.use((err, _req, res, _next) => {
   console.error('[API Error]', err);
   const statusCode = err.statusCode || (err.status >= 400 && err.status < 600 ? err.status : 500);
@@ -71,6 +75,15 @@ app.use((err, _req, res, _next) => {
     } catch {
       // keep original message
     }
+  }
+  if (
+    process.env.NODE_ENV === 'production' &&
+    statusCode >= 500 &&
+    /(ECONNREFUSED|ENOTFOUND|password authentication|syntax error at or near|relation ".*" does not exist)/i.test(
+      cleanMessage
+    )
+  ) {
+    cleanMessage = 'A temporary server error occurred. Please try again in a moment.';
   }
   res.status(statusCode).json({
     error: cleanMessage,

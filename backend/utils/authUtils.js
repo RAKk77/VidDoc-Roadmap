@@ -1,7 +1,17 @@
 import crypto from 'node:crypto';
 
-const JWT_SECRET =
-  process.env.JWT_SECRET || 'viddoc_roadmap_fallback_dev_secret_change_me';
+/**
+ * Read JWT_SECRET lazily at call time so dotenv.config() is always respected
+ * regardless of ESM import order.
+ */
+function getJwtSecret() {
+  const secret = (process.env.JWT_SECRET || '').trim();
+  if (secret) return secret;
+  if (process.env.NODE_ENV === 'production') {
+    console.warn('[Security] WARNING: JWT_SECRET is not set in production environment!');
+  }
+  return 'viddoc_roadmap_fallback_dev_secret_change_me';
+}
 
 function base64UrlEncode(input) {
   return Buffer.from(input)
@@ -52,7 +62,7 @@ export function signToken(payload, expiresInSeconds = 7 * 24 * 60 * 60) {
     })
   );
   const signature = crypto
-    .createHmac('sha256', JWT_SECRET)
+    .createHmac('sha256', getJwtSecret())
     .update(`${header}.${body}`)
     .digest('base64')
     .replace(/=/g, '')
@@ -63,10 +73,10 @@ export function signToken(payload, expiresInSeconds = 7 * 24 * 60 * 60) {
 }
 
 /**
- * Verify and decode an HS256 JWT token. Throws if invalid or expired.
+ * Verify and decode an HS256 JWT token. Throws if invalid, wrong alg, or expired.
  */
 export function verifyToken(token) {
-  if (!token || typeof token !== 'string') {
+  if (!token || typeof token !== 'string' || token.length > 4096) {
     throw new Error('Missing authentication token.');
   }
   const parts = token.split('.');
@@ -75,8 +85,14 @@ export function verifyToken(token) {
   }
 
   const [header, body, sig] = parts;
+
+  const decodedHeader = JSON.parse(base64UrlDecode(header));
+  if (decodedHeader?.alg !== 'HS256') {
+    throw new Error('Unsupported authentication token algorithm.');
+  }
+
   const expectedSig = crypto
-    .createHmac('sha256', JWT_SECRET)
+    .createHmac('sha256', getJwtSecret())
     .update(`${header}.${body}`)
     .digest('base64')
     .replace(/=/g, '')
@@ -99,10 +115,30 @@ export function verifyToken(token) {
 }
 
 /**
- * Validate standard Gmail address format (user@gmail.com).
+ * Sign a short-lived stateless HMAC OAuth state token (10-min TTL) for CSRF protection.
+ */
+export function createOAuthState() {
+  const nonce = crypto.randomBytes(16).toString('hex');
+  return signToken({ purpose: 'google_oauth_state', nonce }, 10 * 60);
+}
+
+/**
+ * Verify a Google OAuth state token to prevent login CSRF attacks.
+ */
+export function verifyOAuthState(stateToken) {
+  try {
+    const decoded = verifyToken(stateToken);
+    return decoded?.purpose === 'google_oauth_state';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Validate standard Gmail address format (user@gmail.com, bounded length).
  */
 export function isValidGmail(email) {
-  if (typeof email !== 'string') return false;
+  if (typeof email !== 'string' || email.length > 254) return false;
   const normalized = email.trim().toLowerCase();
   return /^[a-z0-9._%+-]+@gmail\.com$/.test(normalized);
 }
