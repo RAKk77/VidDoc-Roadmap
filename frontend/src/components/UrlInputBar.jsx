@@ -91,17 +91,8 @@ const UrlInputBar = memo(function UrlInputBar({
             </button>
           </div>
 
-          {/* Mobile Right Controls: UI Language Toggle + Gmail Connect + Theme */}
+          {/* Mobile Right Controls: Admin + New + Gmail Connect + Theme */}
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onToggleUiLang}
-              title={uiLang === 'km' ? 'Switch website to English' : 'ប្តូរភាសាគេហទំព័រទៅភាសាខ្មែរ'}
-              className="inline-flex h-9 items-center justify-center rounded-xl border border-claude-border bg-white px-2.5 text-[11px] font-semibold text-claude-ink shadow-sm transition active:scale-95 hover:border-claude-terracotta/50 hover:bg-claude-sand dark:border-claude-darkBorder dark:bg-claude-surface dark:text-claude-cream dark:hover:bg-claude-elevated"
-            >
-              {uiLang === 'km' ? 'EN' : 'ខ្មែរ'}
-            </button>
-
             {isAdmin && (
               <button
                 type="button"
@@ -239,16 +230,6 @@ const UrlInputBar = memo(function UrlInputBar({
               </button>
             </div>
           </form>
-
-          {/* Desktop UI Language Toggle (EN / ខ្មែរ) */}
-          <button
-            type="button"
-            onClick={onToggleUiLang}
-            title={uiLang === 'km' ? 'Switch website UI to English' : 'ប្តូរភាសាគេហទំព័រទៅភាសាខ្មែរ'}
-            className="hidden h-11 shrink-0 items-center justify-center rounded-2xl border border-claude-border bg-white px-3.5 text-xs font-semibold text-claude-ink shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-claude-terracotta/50 hover:bg-claude-sand dark:border-claude-darkBorder dark:bg-claude-surface dark:text-claude-cream dark:hover:bg-claude-elevated lg:inline-flex"
-          >
-            {uiLang === 'km' ? 'EN' : 'ខ្មែរ'}
-          </button>
 
           {/* Desktop Google Account Logo Button or Connected Profile Chip */}
           {!user ? (

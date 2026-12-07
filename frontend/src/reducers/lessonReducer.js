@@ -43,7 +43,7 @@ export const initialLessonState = {
   notice: null,
   completedItems: loadStoredProgress(),
   theme: loadStoredTheme(),
-  uiLang: detectInitialUiLang(),
+  uiLang: 'en',
   sidebarOpen: false,
 };
 
