@@ -17,6 +17,8 @@ import {
   Sparkles,
   ChevronDown,
   ChevronsUpDown,
+  AlertTriangle,
+  Terminal,
 } from 'lucide-react';
 import RichText from './RichText.jsx';
 
@@ -364,6 +366,24 @@ const RoadmapView = memo(function RoadmapView({
                   />
                 )}
 
+                {/* Granular Line-by-Line Code Explanation */}
+                {Array.isArray(phase.codeBreakdown) && phase.codeBreakdown.length > 0 && (
+                  <div className="mt-4 rounded-2xl border border-claude-border bg-claude-sand/55 p-4 dark:border-claude-darkBorder dark:bg-claude-obsidian/65">
+                    <div className="mb-2.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-claude-ink dark:text-claude-cream">
+                      <Terminal className="h-3.5 w-3.5 text-claude-terracotta" />
+                      {t.codeBreakdownTitle || 'Line-by-Line Code Explanation'}
+                    </div>
+                    <ul className="space-y-2.5">
+                      {phase.codeBreakdown.map((item, idx) => (
+                        <li key={idx} className="flex items-start gap-2.5 text-sm text-claude-ink dark:text-claude-cream">
+                          <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-claude-terracotta" />
+                          <RichText text={item} className="flex-1" />
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
                 {/* Deep Problem & Complete Solution Walkthrough */}
                 {phase.solutionWalkthrough && (
                   <div className="mt-4 rounded-2xl border border-claude-olive/25 bg-claude-olive/[0.06] p-4 dark:border-claude-olive/30 dark:bg-claude-olive/[0.1]">
@@ -375,6 +395,24 @@ const RoadmapView = memo(function RoadmapView({
                       text={phase.solutionWalkthrough}
                       className="text-sm text-claude-ink dark:text-claude-cream"
                     />
+                  </div>
+                )}
+
+                {/* Common Mistakes & Exact Fixes */}
+                {Array.isArray(phase.commonMistakes) && phase.commonMistakes.length > 0 && (
+                  <div className="mt-4 rounded-2xl border border-amber-500/25 bg-amber-500/[0.06] p-4 dark:border-amber-400/25 dark:bg-amber-400/[0.08]">
+                    <div className="mb-2.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      {t.commonMistakesTitle || 'Common Mistakes & How to Fix'}
+                    </div>
+                    <ul className="space-y-2.5">
+                      {phase.commonMistakes.map((mistake, idx) => (
+                        <li key={idx} className="flex items-start gap-2.5 text-sm text-claude-ink dark:text-claude-cream">
+                          <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
+                          <RichText text={mistake} className="flex-1" />
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 )}
 

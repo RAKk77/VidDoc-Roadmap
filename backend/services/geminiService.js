@@ -104,7 +104,9 @@ function normalizeRoadmapPayload(parsed, fallbackTitle) {
       preparation: safeString(phase.preparation),
       stepByStepGuide: safeStringArray(phase.stepByStepGuide),
       codeExample: cleanCodeSnippet(phase.codeExample),
+      codeBreakdown: safeStringArray(phase.codeBreakdown),
       solutionWalkthrough: safeString(phase.solutionWalkthrough),
+      commonMistakes: safeStringArray(phase.commonMistakes),
       keyTakeaways: safeStringArray(phase.keyTakeaways),
       realWorldExample: safeString(phase.realWorldExample),
       actionItems: safeStringArray(phase.actionItems),
@@ -195,12 +197,24 @@ function buildRoadmapSchema({ includeDocumentationField = false, includeTranscri
           codeExample: {
             type: Type.STRING,
             description:
-              'A COMPLETE, runnable, well-commented multi-line code example (15-35+ lines with line-by-line explanatory comments showing setup, core logic, and usage/output; return "" only if purely non-technical). NEVER write a tiny 2-3 line toy snippet.',
+              'A COMPLETE, runnable, well-commented multi-line code example (18-40+ lines with line-by-line explanatory comments showing setup, core logic, and usage/output; return "" only if purely non-technical). NEVER write a tiny 2-3 line toy snippet.',
+          },
+          codeBreakdown: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+            description:
+              '4 to 6 granular line-by-line or block-by-block explanations unpacking the exact `codeExample` above (what each key line/function/syntax does internally and why it is written that way; empty array [] only if codeExample is empty).',
           },
           solutionWalkthrough: {
             type: Type.STRING,
             description:
-              'Deep problem-and-solution walkthrough (4-6 sentences): present a realistic bug, edge case, or feature challenge for this phase, explain why naive approaches fail, and walk through the exact complete engineering solution step by step.',
+              'Deep problem-and-solution walkthrough (5-7 sentences): present a realistic bug, edge case, or feature challenge directly tied to this video topic, explain why naive approaches fail, and walk through the exact complete engineering solution step by step.',
+          },
+          commonMistakes: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+            description:
+              '2 to 3 specific beginner mistakes/pitfalls for this phase, each formatted as "❌ Mistake: ... → ✅ Fix: ... (Why: ...)" (followed on a new line by "ខ្មែរ៖ ..." when output language is English + Khmer).',
           },
           keyTakeaways: {
             type: Type.ARRAY,
@@ -210,7 +224,7 @@ function buildRoadmapSchema({ includeDocumentationField = false, includeTranscri
           realWorldExample: {
             type: Type.STRING,
             description:
-              'A rich, detailed 4-5 sentence real-world production project scenario showing the exact business problem, architectural decision, and real outcome.',
+              'A rich, detailed 4-6 sentence real-world production project scenario showing the exact business problem, architectural decision, data flow, and real outcome.',
           },
           actionItems: {
             type: Type.ARRAY,
@@ -228,7 +242,9 @@ function buildRoadmapSchema({ includeDocumentationField = false, includeTranscri
           'preparation',
           'stepByStepGuide',
           'codeExample',
+          'codeBreakdown',
           'solutionWalkthrough',
+          'commonMistakes',
           'keyTakeaways',
           'realWorldExample',
           'actionItems',
@@ -285,36 +301,49 @@ function condenseTranscriptToBudget(transcript, maxChars = 120000) {
 }
 
 /**
- * Compute fast, safe Gemini `videoMetadata` for native YouTube URL mode:
- * - Gemini gracefully clamps `endOffset` to the real end of shorter videos, so even when
- *   durationSeconds === 0 we cap safely at 1200s (20m) @ 0.05 fps (~25k tokens) on the FIRST try —
- *   zero wasted 25s retries, zero 10,800-image errors, zero Free-Tier 250k TPM spikes!
+ * Compute crisp, safe Gemini `videoMetadata` + `mediaResolution` for native YouTube URL mode:
+ * - Uses MEDIA_RESOLUTION_MEDIUM on short/medium videos (<= 20m or clamped unknown duration) so Gemini
+ *   can clearly read code editors, terminal commands, and slides on screen!
+ * - Gracefully falls back to MEDIA_RESOLUTION_LOW + 0.05 fps on ultra-long videos or token-limit retries.
  */
 function computeYouTubeVideoMetadata(durationSeconds, { safeFallback = false } = {}) {
   if (safeFallback) {
     return {
       videoMetadata: { startOffset: '0s', endOffset: '600s', fps: 0.05 },
+      mediaResolution: MediaResolution.MEDIA_RESOLUTION_LOW,
       isClipped: true,
     };
   }
 
-  if (durationSeconds > 1200) {
-    // > 20 min without captions: fast 10-min window @ 0.05 fps (~30 frames, ~21k tokens)
-    // paired with official description chapters for full-course coverage in ~20-25s!
+  if (durationSeconds > 1500) {
+    // > 25 min without captions: 15-min window @ 0.1 fps (LOW res) paired with official chapter list
     return {
-      videoMetadata: { startOffset: '0s', endOffset: '600s', fps: 0.05 },
+      videoMetadata: { startOffset: '0s', endOffset: '900s', fps: 0.1 },
+      mediaResolution: MediaResolution.MEDIA_RESOLUTION_LOW,
       isClipped: true,
     };
   }
   if (durationSeconds > 600) {
-    return { videoMetadata: { fps: 0.1 }, isClipped: false };
+    // 10-25 min: MEDIUM resolution @ 0.15 fps (~65-85k tokens) for crisp code & slide reading
+    return {
+      videoMetadata: { fps: 0.15 },
+      mediaResolution: MediaResolution.MEDIA_RESOLUTION_MEDIUM,
+      isClipped: false,
+    };
   }
   if (durationSeconds > 0) {
-    return { videoMetadata: { fps: 0.2 }, isClipped: false };
+    // <= 10 min: MEDIUM resolution @ 0.25 fps (~58k tokens) for razor-sharp code & screen analysis
+    return {
+      videoMetadata: { fps: 0.25 },
+      mediaResolution: MediaResolution.MEDIA_RESOLUTION_MEDIUM,
+      isClipped: false,
+    };
   }
-  // Unknown duration: safe clamped 15-min window @ 0.05 fps works for BOTH short & 5-hour videos on try #1
+  // Unknown duration (clamped safely at 15 min @ 0.08 fps with MEDIUM resolution ~45k tokens):
+  // works for BOTH short videos AND multi-hour courses while reading VS Code/slides clearly and staying fast on Render!
   return {
-    videoMetadata: { startOffset: '0s', endOffset: '900s', fps: 0.05 },
+    videoMetadata: { startOffset: '0s', endOffset: '900s', fps: 0.08 },
+    mediaResolution: MediaResolution.MEDIA_RESOLUTION_MEDIUM,
     isClipped: false,
   };
 }
@@ -346,7 +375,7 @@ function buildLanguageRules(targetLanguage, forStudyGuideOnly = false) {
   }
 
   return `${sharedKhmerRules}
-- For \`summary\`, \`simpleExplanation\`, \`coreConcept\`, \`preparation\`, every item in \`stepByStepGuide\`, \`solutionWalkthrough\`, \`realWorldExample\`, \`keyTakeaways\`, and \`actionItems\`: write the thorough, complete English explanation first, then add an equally rich, complete Khmer explanation on a new line prefixed with \`ខ្មែរ៖ \` (do NOT shorten or summarize the Khmer part — translate the full depth naturally!).
+- For \`summary\`, \`simpleExplanation\`, \`coreConcept\`, \`preparation\`, every item in \`stepByStepGuide\`, every item in \`codeBreakdown\`, \`solutionWalkthrough\`, every item in \`commonMistakes\`, \`realWorldExample\`, \`keyTakeaways\`, and \`actionItems\`: write the thorough, complete English explanation first, then add an EQUALLY DETAILED, COMPLETE Khmer explanation on a new line prefixed with \`ខ្មែរ៖ \` (NEVER shorten, skip, or summarize the Khmer part — explain every nuance clearly in natural Cambodian Khmer!).
 - For \`phaseTitle\`: format as "English Title — ចំណងជើងជាភាសាខ្មែរ".`;
 }
 
@@ -406,33 +435,37 @@ function buildRoadmapPrompt({
     ? `\n2. A textbook-quality **Markdown Study Guide** (\`documentationMarkdown\`, target **2,200–3,200 words**) with Big Picture & architecture diagram, Preparation & Environment Setup, Glossary table, Deep Step-by-Step tutorial with complete commented code examples, Worked Problems & Complete Solutions, Common Mistakes (Bad vs Good code), and 6 Self-Check Quiz questions with full explained answers.`
     : '';
 
-  return `You are a Principal Software Architect and Master Educator famous for **deep-thinking, textbook-grade teaching**.
-STRICT DEPTH REQUIREMENT: **NEVER write short, generic, or surface-level summaries.** Think deeply through every concept, how to prepare for it, how it works internally, realistic complete code examples, and real problem-solving solutions so a student can truly master the topic from your guide alone.
+  return `You are a Principal Software Architect and Master Educator famous for **ultra-detailed, granular, textbook-grade video lesson analysis**.
+STRICT DEPTH & ACCURACY REQUIREMENT:
+- **NEVER write short, generic, or surface-level summaries.**
+- **Analyze the ACTUAL video lesson closely**: reference the exact concepts, file names, CLI commands, syntax, diagrams, and teaching progression demonstrated by the instructor, then enrich them with deep mechanical explanations so a learner understands 100% of WHAT happens, WHY it happens, and HOW to reproduce it without getting stuck.
 
 Produce:
-1. A deep **${phaseRange}** learning roadmap where EVERY SINGLE PHASE includes:
-   - \`simpleExplanation\`: Warm, crystal-clear **3–4 sentence** plain-language intuition + an everyday analogy so beginners genuinely understand WHY this exists before seeing code
-   - \`coreConcept\`: Deep **4–6 sentence** architectural explanation covering WHAT it is, WHY the problem exists without it, HOW it works internally under the hood, and WHEN senior engineers use it
-   - \`preparation\`: Detailed **3–4 sentence** "How to Prepare & Set Up" guide explaining exact prerequisites, packages/CLI commands to install, folder/file setup, and what mental model to have ready before coding this phase
-   - \`stepByStepGuide\`: **4 thorough sequential walkthrough steps** — each step MUST be **2–3 complete teaching sentences** explaining what to do, exact syntax/logic, and why it works
-   - \`codeExample\`: A **COMPLETE, runnable, production-quality multi-line code example (15–30 lines!)** with helpful inline comments explaining EVERY key line and expected output (NEVER write a tiny 2–4 line toy snippet; return "" only if purely non-technical)
-   - \`solutionWalkthrough\`: A deep **4–5 sentence Problem & Complete Solution walkthrough** — describe a realistic bug, pitfall, or feature challenge for this phase, explain why naive approaches break, and walk step by step through the clean production solution
-   - \`keyTakeaways\`: **3–4 deep engineering rules / mental models & gotchas** (each 1–2 full sentences)
-   - \`realWorldExample\`: A rich **3–4 sentence real-world production project scenario** (e.g., e-commerce checkout, auth dashboard, real-time API) showing the concrete problem, implementation choice, and outcome
-   - \`actionItems\`: **3–4 concrete, progressive hands-on lab tasks** specifying what to build and how to test/verify it${docRule}
+1. A granular, deeply analyzed **${phaseRange}** learning roadmap where EVERY SINGLE PHASE includes:
+   - \`simpleExplanation\`: Warm, crystal-clear **3–4 sentence** plain-language intuition + an everyday real-life analogy so beginners immediately grasp WHY this concept exists before touching code
+   - \`coreConcept\`: Deep **5–7 sentence** mechanical & architectural breakdown covering WHAT it is, WHY the problem exists without it, HOW it works step-by-step behind the scenes (memory/data flow/lifecycle), and WHEN senior engineers choose it over alternatives
+   - \`preparation\`: Detailed **3–5 sentence** "Preparation & Setup" guide explaining exact prerequisites, packages/CLI commands to install, folder/file setup, and what mental model to prepare before starting this phase
+   - \`stepByStepGuide\`: **4 to 5 thorough sequential walkthrough steps** — each step MUST be **2–3 complete teaching sentences** explaining the exact action, exact syntax/command, how it connects to the previous step, and why it works
+   - \`codeExample\`: A **COMPLETE, runnable, production-quality multi-line code example (18–38 lines!)** matching the video's stack/concepts with helpful inline comments explaining key lines and expected output (NEVER write a tiny 2–4 line toy snippet; return "" only if purely non-technical)
+   - \`codeBreakdown\`: **4 to 6 granular line-by-line / block-by-block explanations** directly unpacking the \`codeExample\` above (cite the exact line or symbol in backticks, e.g. \`Line 1-3 (import ...)\`, and explain precisely what it executes and why)
+   - \`solutionWalkthrough\`: A deep **5–6 sentence Problem & Complete Solution walkthrough** — describe a realistic bug, edge case, or feature requirement tied to this phase, explain why naive approaches break, and walk step by step through the clean production solution
+   - \`commonMistakes\`: **2 to 3 concrete beginner traps & exact fixes** formatted as \`❌ Mistake: ... → ✅ Fix: ... (Why: ...)\`
+   - \`keyTakeaways\`: **4 deep engineering rules / mental models** (each 1–2 full sentences)
+   - \`realWorldExample\`: A rich **4–5 sentence real-world production project scenario** showing the exact business problem, architectural decision, data flow, and concrete outcome
+   - \`actionItems\`: **4 concrete, progressive hands-on lab exercises** specifying what to build and exact verification steps${docRule}
 
 ${buildLanguageRules(targetLanguage, false)}
 
 ${buildSourceContextBlock({ metadata, mode, transcript, isClippedLongVideo })}
 
 Quality Rules:
-- Stay faithful to the video while teaching with true deep-thinking depth, concrete examples, clear preparation instructions, and complete worked solutions.
-- Cover the FULL timeline of the video (beginning, middle, AND end — do not rush or cut the later phases short).
+- Stay faithful to the actual video lesson while explaining every concept with meticulous, granular clarity ("លម្អិតល្អន់").
+- Cover the FULL timeline of the video (beginning, middle, AND end — do not rush or shorten later phases).
 - Return ONLY valid JSON matching the schema.`;
 }
 
 /**
- * Prompt #2 (Parallel): Textbook-Quality Deep Markdown Study Guide (dedicated 16k output budget!).
+ * Prompt #2 (Parallel): Textbook-Quality Deep Analysis & Masterclass Study Guide (dedicated 32k budget!).
  */
 function buildStudyGuidePrompt({
   metadata,
@@ -442,28 +475,30 @@ function buildStudyGuidePrompt({
   isClippedLongVideo = false,
 }) {
   const totalSeconds = metadata.durationSeconds || 0;
-  const docTarget = totalSeconds >= 2700 ? '3,200 to 4,500 words' : '2,500 to 3,500 words';
+  const docTarget = totalSeconds >= 2700 ? '3,500 to 4,800 words' : '2,800 to 3,800 words';
 
-  return `You are a Principal Software Architect and Master Educator writing a **deep-thinking, textbook-quality GitHub Flavored Markdown Study Guide & Solution Manual** (target **${docTarget}**).
-STRICT DEPTH REQUIREMENT: **NEVER write short or rushed summaries.** Explain every concept deeply, show exact preparation steps, provide complete runnable code examples with line-by-line explanations, and include full worked solutions.
+  return `You are a Principal Software Architect and Master Educator writing a **meticulous, ultra-detailed GitHub Flavored Markdown Lesson Analysis & Study Handbook** (target **${docTarget}**).
+STRICT DEPTH REQUIREMENT: **NEVER write short, vague, or rushed notes.** Analyze what the video teaches thoroughly, explain the internal mechanics behind every concept, give exact preparation steps, provide complete runnable code examples with line-by-line breakdowns, compare trade-offs, and include full worked solutions.
 Output ONLY clean Markdown (do NOT wrap the entire document in a \`\`\`markdown code fence, and do NOT output JSON).
 
-Structure your guide with ALL 7 rich sections:
-1. **Big Picture, Architecture & Deep Mental Model** — deep explanation of the problem this technology solves, how all pieces connect, plus a clean ASCII architecture/data-flow diagram.
-2. **Preparation & Environment Setup Guide** — exact prerequisites, step-by-step installation/setup commands, recommended project folder structure, and a "Before You Start" checklist.
-3. **Comprehensive Technical Glossary** — rich Markdown table of 10–14 key technical terms with thorough meanings and when/why to use each.
-4. **Deep Step-by-Step Tutorial & Complete Code Examples** — dedicated subsections covering EVERY major topic/chapter in the video in logical order. For each topic, give: an intuitive analogy, deep explanation of how it works internally, a **complete runnable fenced code block (15–35+ lines)** with inline comments, a line-by-line explanation of key parts, and expected output.
-5. **Real-World Worked Problems & Complete Solutions** — walk through **2 to 3 realistic developer challenges** (Problem Statement → Deep Thinking & Design Plan → Complete Working Code Solution → Why This Solution Scales).
-6. **Common Mistakes, Debugging Checklist & Best Practices** — show side-by-side **❌ Common Mistake Code vs ✅ Correct Production Code** with clear explanations of why the bug happens and how to debug it.
-7. **Mastery Self-Check Quiz & Practice Challenges** — **6 conceptual + practical coding questions** with full, well-explained solutions.
+Structure your handbook with ALL 8 thorough sections:
+1. **Big Picture, Video Breakdown & Deep Mental Model** — deep analysis of the core problem this lesson solves, how every module in the video connects together, plus a clean ASCII architecture/data-flow diagram.
+2. **Preparation & Environment Setup Guide** — exact prerequisites, step-by-step installation/setup CLI commands, recommended project folder structure, and a "Before You Code" readiness checklist.
+3. **Comprehensive Technical Glossary** — rich Markdown table of 10–15 key technical terms from the video with thorough meanings and when/why to use each.
+4. **Deep Step-by-Step Lesson Analysis & Line-by-Line Code Examples** — dedicated subsections covering EVERY major topic/chapter taught in the video in exact logical order. For EACH topic provide: intuitive analogy, deep explanation of how it works internally, a **complete runnable fenced code block (18–38 lines)** with comments, a **granular line-by-line explanation**, and expected output.
+5. **Concept Comparison & Decision Matrix** — Markdown table comparing key approaches/APIs introduced in the video (e.g., when to choose Option A vs Option B, pros/cons, performance/maintainability impact).
+6. **Real-World Worked Problems & Complete Solutions** — walk through **2 to 3 realistic developer challenges** (Problem Statement → Deep Analysis & Design Plan → Complete Working Code Solution → Edge Cases & Why This Scales).
+7. **Common Mistakes (❌ Bad vs ✅ Good Code) & Debugging Checklist** — side-by-side wrong code vs correct production code explaining the exact root cause of each bug and how to inspect/fix it.
+8. **Mastery Self-Check Quiz & Hands-On Capstone Challenge** — **6–8 conceptual + coding questions** with full explained solutions, plus 1 realistic mini-project challenge to cement mastery.
 
 ${buildLanguageRules(targetLanguage, true)}
 
 ${buildSourceContextBlock({ metadata, mode, transcript, isClippedLongVideo })}
 
 Quality Rules:
-- Cover the FULL timeline of the video thoroughly from beginning to end.
-- Make every explanation deeply educational, well-structured, and ready to study as a complete standalone handbook.`;
+- Stay faithful to the actual video content while going deep enough that a learner truly masters the subject from this handbook alone.
+- Pair rich English explanations with equally thorough, natural Khmer explanations for every section when bilingual mode is active.
+- Cover the FULL timeline of the video thoroughly from beginning to end.`;
 }
 
 /**
@@ -554,11 +589,13 @@ export async function generateLessonArtifacts({
     initialClipped = false,
   }) => {
     let usedSafeClipFallback = initialClipped;
-    let currentContents = buildContents(false);
+    let currentRequest = buildContents(false);
     let lastError = null;
 
-    const invokeModel = async (model, reqContents) => {
+    const invokeModel = async (model, reqPayload) => {
       const t0 = Date.now();
+      const reqContents = reqPayload?.contents ?? reqPayload;
+      const reqMediaResolution = reqPayload?.mediaResolution || null;
       const config = {
         temperature: 0.3,
         maxOutputTokens,
@@ -571,7 +608,7 @@ export async function generateLessonArtifacts({
       }
 
       if (mode === 'youtube_url') {
-        config.mediaResolution = MediaResolution.MEDIA_RESOLUTION_LOW;
+        config.mediaResolution = reqMediaResolution || MediaResolution.MEDIA_RESOLUTION_LOW;
       }
 
       if (supportsThinkingLevel(model)) {
@@ -611,16 +648,16 @@ export async function generateLessonArtifacts({
 
     for (const model of modelChain) {
       try {
-        return await invokeModel(model, currentContents);
+        return await invokeModel(model, currentRequest);
       } catch (err) {
         if (mode === 'youtube_url' && !usedSafeClipFallback && isVideoSizeOrFrameLimitError(err)) {
           console.warn(
-            `[geminiService] Frame/token limit hit on ${model} (${label}); retrying with safe 15-min low-FPS window...`
+            `[geminiService] Frame/token limit hit on ${model} (${label}); retrying with safe low-res low-FPS window...`
           );
           usedSafeClipFallback = true;
-          currentContents = buildContents(true);
+          currentRequest = buildContents(true);
           try {
-            return await invokeModel(model, currentContents);
+            return await invokeModel(model, currentRequest);
           } catch (retryErr) {
             err = retryErr;
           }
@@ -697,11 +734,12 @@ export async function generateLessonArtifacts({
 
     const makeMediaPart = (useSafeFallback) => {
       if (mode !== 'youtube_url') return null;
-      const { videoMetadata, isClipped } = useSafeFallback
+      const { videoMetadata, mediaResolution, isClipped } = useSafeFallback
         ? computeYouTubeVideoMetadata(metadata?.durationSeconds || 0, { safeFallback: true })
         : initialYouTubeMeta;
       return {
         part: { fileData: { fileUri: youtubeUrl }, videoMetadata },
+        mediaResolution,
         isClipped,
       };
     };
@@ -711,7 +749,7 @@ export async function generateLessonArtifacts({
       includeTranscriptField: false,
     });
 
-    // Run Roadmap JSON (gemini-3.5-flash) and Markdown Study Guide (gemini-3-flash-preview) IN PARALLEL!
+    // Run Roadmap JSON (gemini-3.5-flash-lite) and Markdown Study Guide (gemini-3-flash-preview) IN PARALLEL!
     // Uses two separate Free-Tier model quota buckets with automatic cross-fallback and 32k token budgets.
     const [roadmapRaw, studyGuideRaw] = await Promise.all([
       runGeminiTask({
@@ -730,7 +768,9 @@ export async function generateLessonArtifacts({
             isClippedLongVideo: Boolean(media?.isClipped),
             includeDocumentation: false,
           });
-          return media ? [media.part, prompt] : prompt;
+          return media
+            ? { contents: [media.part, prompt], mediaResolution: media.mediaResolution }
+            : { contents: prompt, mediaResolution: null };
         },
       }),
       runGeminiTask({
@@ -748,7 +788,9 @@ export async function generateLessonArtifacts({
             transcript,
             isClippedLongVideo: Boolean(media?.isClipped),
           });
-          return media ? [media.part, prompt] : prompt;
+          return media
+            ? { contents: [media.part, prompt], mediaResolution: media.mediaResolution }
+            : { contents: prompt, mediaResolution: null };
         },
       }),
     ]);
