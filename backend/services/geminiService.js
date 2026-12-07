@@ -535,7 +535,8 @@ export async function generateLessonArtifacts({
       msg.includes('und_err_headers_timeout') ||
       msg.includes('econnreset') ||
       msg.includes('unavailable') ||
-      msg.includes('high demand')
+      msg.includes('high demand') ||
+      msg.includes('location is not supported')
     );
   };
 

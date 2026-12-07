@@ -2,6 +2,7 @@ services:
   - type: web
     name: viddoc-roadmap-api
     runtime: docker
+    region: oregon
     rootDir: backend
     dockerfilePath: ./Dockerfile
     plan: free
@@ -11,7 +12,13 @@ services:
         value: production
       - key: GEMINI_MODEL
         value: gemini-3-flash-preview
+      - key: GEMINI_ROADMAP_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_STUDY_GUIDE_MODEL
+        value: gemini-3-flash-preview
       - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_UNPOOLED
         sync: false
       - key: GEMINI_API_KEY
         sync: false
@@ -33,3 +40,4 @@ services:
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
+
