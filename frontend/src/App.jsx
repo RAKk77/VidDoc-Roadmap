@@ -50,6 +50,7 @@ export default function App() {
   const [googleOAuthEnabled, setGoogleOAuthEnabled] = useState(false);
   const pendingSubmissionRef = useRef(null);
   const stageTimersRef = useRef([]);
+  const mainScrollRef = useRef(null);
 
   const t = translations[state.uiLang] || translations.en;
 
@@ -449,6 +450,7 @@ export default function App() {
           uiLang={state.uiLang}
           t={t}
           hasActiveLesson={Boolean(activeLesson)}
+          scrollContainerRef={mainScrollRef}
           onToggleTheme={handleToggleTheme}
           onToggleUiLang={handleToggleUiLang}
           onOpenSidebar={handleOpenSidebar}
@@ -464,7 +466,10 @@ export default function App() {
           onSubmit={handleProcessVideo}
         />
 
-        <main className="scroll-touch safe-bottom flex flex-1 flex-col overflow-y-auto">
+        <main
+          ref={mainScrollRef}
+          className="scroll-touch safe-bottom flex flex-1 flex-col overflow-y-auto"
+        >
           <div className="mx-auto w-full max-w-5xl flex-1 space-y-6 px-4 py-6 sm:px-6 sm:py-8 lg:px-10 lg:py-10">
             {/* Error Banner */}
             {state.error && (
