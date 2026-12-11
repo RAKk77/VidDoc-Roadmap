@@ -20,6 +20,7 @@ import RichText from './components/RichText.jsx';
 import Footer from './components/Footer.jsx';
 import ProcessingStudioCard from './components/ProcessingStudioCard.jsx';
 import AppleVideoGallery, { extractYouTubeId } from './components/AppleVideoGallery.jsx';
+import AppleMenuDropdown from './components/AppleMenuDropdown.jsx';
 
 // Lazy-load heavier secondary modules so initial page paint is fast and snappy
 const DocumentationView = lazy(() => import('./components/DocumentationView.jsx'));
@@ -418,7 +419,49 @@ export default function App() {
 
   return (
     <div className="h-app-screen flex overflow-hidden bg-claude-cream text-claude-ink transition-colors duration-300 dark:bg-claude-obsidian dark:text-claude-cream">
-      {/* Left Responsive Library Sidebar */}
+      {/* Apple-Style Full-Screen Curtain Menu Dropdown (Mobile & Tablet < lg) */}
+      <AppleMenuDropdown
+        isOpen={state.sidebarOpen}
+        user={state.user}
+        quota={state.quota}
+        activeView={state.activeView}
+        activeTab={state.activeTab}
+        hasActiveLesson={Boolean(activeLesson)}
+        lessons={state.lessons}
+        activeLessonId={activeLesson?.id}
+        searchQuery={state.searchQuery}
+        theme={state.theme}
+        t={t}
+        onClose={handleCloseSidebar}
+        onNewLesson={handleNewLesson}
+        onFocusPaste={() => {
+          const toggleBtn = document.querySelector('header button[aria-label="Paste a video URL"]');
+          if (toggleBtn) {
+            toggleBtn.click();
+          } else {
+            const input = document.querySelector('header input[type="url"]');
+            input?.focus();
+          }
+        }}
+        onSelectLesson={handleSelectLesson}
+        onDeleteLesson={handleDeleteLesson}
+        onSearchChange={handleSearchChange}
+        onSwitchTab={(tab) => {
+          dispatch({ type: ACTION_TYPES.SET_ACTIVE_VIEW, payload: 'workspace' });
+          dispatch({ type: ACTION_TYPES.SET_ACTIVE_TAB, payload: tab });
+        }}
+        onToggleAdminView={() =>
+          dispatch({
+            type: ACTION_TYPES.SET_ACTIVE_VIEW,
+            payload: state.activeView === 'admin' ? 'workspace' : 'admin',
+          })
+        }
+        onToggleTheme={handleToggleTheme}
+        onOpenGoogleConnect={handleGoogleButtonClick}
+        onLogout={handleLogout}
+      />
+
+      {/* Left Responsive Library Sidebar (Desktop lg+) */}
       <Sidebar
         user={state.user}
         quota={state.quota}

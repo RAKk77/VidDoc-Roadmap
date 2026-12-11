@@ -82,20 +82,8 @@ const Sidebar = memo(function Sidebar({
 
   return (
     <>
-      {/* Responsive Backdrop (Small & Medium Screens) */}
-      <div
-        className={`fixed inset-0 z-30 bg-claude-obsidian/45 backdrop-blur-sm transition-opacity duration-300 lg:hidden ${
-          isOpen ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
-        }`}
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      <aside
-        className={`safe-top safe-bottom fixed inset-y-0 left-0 z-40 flex w-[85vw] max-w-[310px] flex-col border-r border-claude-border bg-claude-sand/95 backdrop-blur-md transition-transform duration-300 ease-out dark:border-claude-darkBorder dark:bg-claude-surface/95 lg:static lg:w-72 lg:max-w-none lg:translate-x-0 xl:w-80 ${
-          isOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
-        }`}
-      >
+      {/* Desktop Persistent Library Sidebar (Mobile & Tablet use AppleMenuDropdown curtain) */}
+      <aside className="hidden lg:flex lg:w-72 lg:flex-col lg:border-r lg:border-claude-border lg:bg-claude-sand/95 lg:backdrop-blur-md dark:lg:border-claude-darkBorder dark:lg:bg-claude-surface/95 xl:w-80">
         {/* Editorial Brand Header */}
         <div className="flex items-center justify-between px-5 py-5">
           <button
