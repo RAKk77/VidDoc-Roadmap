@@ -2,7 +2,6 @@ import React, { lazy, Suspense, useCallback, useEffect, useReducer, useRef, useS
 import {
   Map,
   FileText,
-  Globe,
   ExternalLink,
   Clock,
   AlertCircle,
@@ -12,6 +11,7 @@ import {
   Sparkles,
   Loader2,
   RefreshCw,
+  Play,
 } from 'lucide-react';
 import Sidebar, { formatDuration } from './components/Sidebar.jsx';
 import UrlInputBar from './components/UrlInputBar.jsx';
@@ -19,6 +19,7 @@ import RoadmapView from './components/RoadmapView.jsx';
 import RichText from './components/RichText.jsx';
 import Footer from './components/Footer.jsx';
 import ProcessingStudioCard from './components/ProcessingStudioCard.jsx';
+import AppleVideoGallery, { extractYouTubeId } from './components/AppleVideoGallery.jsx';
 
 // Lazy-load heavier secondary modules so initial page paint is fast and snappy
 const DocumentationView = lazy(() => import('./components/DocumentationView.jsx'));
@@ -48,9 +49,14 @@ export default function App() {
   const [state, dispatch] = useReducer(lessonReducer, initialLessonState);
   const [googleModalOpen, setGoogleModalOpen] = useState(false);
   const [googleOAuthEnabled, setGoogleOAuthEnabled] = useState(false);
+  const [showInlinePlayer, setShowInlinePlayer] = useState(false);
   const pendingSubmissionRef = useRef(null);
   const stageTimersRef = useRef([]);
   const mainScrollRef = useRef(null);
+
+  useEffect(() => {
+    setShowInlinePlayer(false);
+  }, [state.activeLesson?.id]);
 
   const t = translations[state.uiLang] || translations.en;
 
@@ -591,44 +597,19 @@ export default function App() {
                   </div>
                 </section>
 
-                {/* Asymmetric Pillar Cards */}
-                <section className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 lg:gap-5">
-                  <div className="gpu-card animate-fade-up stagger-1 group rounded-3xl border border-claude-border bg-claude-sand/70 p-6 transition-all duration-300 hover:-translate-y-1 hover:bg-white hover:shadow-md dark:border-claude-darkBorder dark:bg-claude-surface dark:hover:bg-claude-elevated">
-                    <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-2xl bg-claude-terracotta/15 text-claude-terracotta transition-transform duration-300 group-hover:scale-110">
-                      <Map className="h-5 w-5" />
-                    </div>
-                    <h3 className="text-base font-semibold text-claude-ink dark:text-claude-cream">
-                      {t.pillar1Title}
-                    </h3>
-                    <p className="mt-2 text-sm leading-relaxed text-claude-subtext dark:text-claude-darkMuted">
-                      {t.pillar1Desc}
-                    </p>
-                  </div>
-
-                  <div className="gpu-card animate-fade-up stagger-2 group rounded-3xl border border-claude-border bg-claude-sand/70 p-6 transition-all duration-300 hover:-translate-y-1 hover:bg-white hover:shadow-md dark:border-claude-darkBorder dark:bg-claude-surface dark:hover:bg-claude-elevated">
-                    <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-2xl bg-claude-blue/15 text-claude-blue transition-transform duration-300 group-hover:scale-110">
-                      <FileText className="h-5 w-5" />
-                    </div>
-                    <h3 className="text-base font-semibold text-claude-ink dark:text-claude-cream">
-                      {t.pillar2Title}
-                    </h3>
-                    <p className="mt-2 text-sm leading-relaxed text-claude-subtext dark:text-claude-darkMuted">
-                      {t.pillar2Desc}
-                    </p>
-                  </div>
-
-                  <div className="gpu-card animate-fade-up stagger-3 group rounded-3xl border border-claude-border bg-claude-sand/70 p-6 transition-all duration-300 hover:-translate-y-1 hover:bg-white hover:shadow-md dark:border-claude-darkBorder dark:bg-claude-surface dark:hover:bg-claude-elevated md:col-span-2 lg:col-span-1">
-                    <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-2xl bg-claude-olive/15 text-claude-olive transition-transform duration-300 group-hover:scale-110">
-                      <Globe className="h-5 w-5" />
-                    </div>
-                    <h3 className="text-base font-semibold text-claude-ink dark:text-claude-cream">
-                      {t.pillar3Title}
-                    </h3>
-                    <p className="mt-2 text-sm leading-relaxed text-claude-subtext dark:text-claude-darkMuted">
-                      {t.pillar3Desc}
-                    </p>
-                  </div>
-                </section>
+                {/* Apple-Style 2-Column Bento Video Showcase Grid */}
+                <AppleVideoGallery
+                  lessons={state.lessons}
+                  onSelectLesson={handleSelectLesson}
+                  onDeleteLesson={handleDeleteLesson}
+                  onFocusPaste={() => {
+                    const input = document.querySelector('header input[type="url"]');
+                    if (input) {
+                      input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                      input.focus();
+                    }
+                  }}
+                />
               </div>
             ) : (
               /* Active Lesson Workspace */
@@ -657,6 +638,21 @@ export default function App() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      {extractYouTubeId(activeLesson.source_url) && (
+                        <button
+                          type="button"
+                          onClick={() => setShowInlinePlayer((prev) => !prev)}
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-medium transition hover:-translate-y-0.5 active:scale-95 ${
+                            showInlinePlayer
+                              ? 'border-claude-terracotta bg-claude-terracotta text-white shadow-sm'
+                              : 'border-claude-border bg-claude-cream text-claude-ink hover:bg-claude-sand dark:border-claude-darkBorder dark:bg-claude-elevated dark:text-claude-cream'
+                          }`}
+                        >
+                          <Play className="h-3.5 w-3.5" />
+                          {showInlinePlayer ? 'Hide Video' : 'Play Video'}
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         disabled={state.isProcessing}
@@ -668,7 +664,7 @@ export default function App() {
                           )
                         }
                         title="Re-interpret this video instantly using cached transcript"
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-claude-terracotta/30 bg-claude-terracotta/10 px-3.5 py-2 text-xs font-medium text-claude-terracotta transition hover:-translate-y-0.5 hover:bg-claude-terracotta/20 disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-full border border-claude-terracotta/30 bg-claude-terracotta/10 px-3.5 py-2 text-xs font-medium text-claude-terracotta transition hover:-translate-y-0.5 hover:bg-claude-terracotta/20 disabled:opacity-50"
                       >
                         <RefreshCw
                           className={`h-3.5 w-3.5 ${state.isProcessing ? 'animate-spin' : ''}`}
@@ -680,13 +676,28 @@ export default function App() {
                         href={activeLesson.source_url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-claude-border bg-claude-cream px-3.5 py-2 text-xs font-medium text-claude-ink transition hover:-translate-y-0.5 hover:bg-claude-sand dark:border-claude-darkBorder dark:bg-claude-elevated dark:text-claude-cream"
+                        className="inline-flex items-center gap-1.5 rounded-full border border-claude-border bg-claude-cream px-3.5 py-2 text-xs font-medium text-claude-ink transition hover:-translate-y-0.5 hover:bg-claude-sand dark:border-claude-darkBorder dark:bg-claude-elevated dark:text-claude-cream"
                       >
                         <ExternalLink className="h-3.5 w-3.5" />
                         {t.watchOriginal}
                       </a>
                     </div>
                   </div>
+
+                  {/* Apple-style Inline Video Stage (Click-to-play, zero overhead until opened) */}
+                  {showInlinePlayer && extractYouTubeId(activeLesson.source_url) && (
+                    <div className="animate-fade-up mt-5 overflow-hidden rounded-2xl border border-claude-darkBorder bg-[#0D0D0C] shadow-xl">
+                      <div className="aspect-video w-full">
+                        <iframe
+                          src={`https://www.youtube-nocookie.com/embed/${extractYouTubeId(activeLesson.source_url)}?rel=0`}
+                          title={activeLesson.video_title}
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                          allowFullScreen
+                          className="h-full w-full"
+                        />
+                      </div>
+                    </div>
+                  )}
 
                   {activeLesson.summary && (
                     <RichText
